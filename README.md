@@ -8,6 +8,11 @@ Online dengan server sendiri (Termux) direncanakan untuk fase berikutnya.
 
 Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata).
 
+## v1.4
+- Awan low-poly dua lapisan (cerah + mendung) yang bergerak tertiup
+  angin, berganti warna mengikuti waktu dan cuaca, sangat ringan
+  (2 draw call, tanpa bayangan awan).
+
 ## v1.3
 - Peta dipegang seperti map kertas di tangan (bawah-tengah layar,
   perspektif ringan): pemain tetap bisa berjalan dan menoleh, penanda

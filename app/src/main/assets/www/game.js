@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.3 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.4 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -121,6 +121,97 @@ sunDisc.frustumCulled=false;sunDisc.renderOrder=-9;scene.add(sunDisc);
 const moonDisc=new THREE.Mesh(new THREE.CircleGeometry(8,36),
  new THREE.MeshBasicMaterial({color:0xe8eef4,fog:false,transparent:true,opacity:0,depthWrite:false}));
 moonDisc.frustumCulled=false;moonDisc.renderOrder=-9;scene.add(moonDisc);
+/* ---------------- AWAN ----------------
+   Dua lapisan InstancedMesh (2 draw call total): awan cerah yang selalu
+   ada + awan mendung yang muncul saat hujan. Gumpalan pipih low-poly
+   (sphere 7x5 segmen, flat shading), tanpa bayangan awan, material
+   transparan murah. Awan hidup di koordinat dunia dalam kotak 480 m
+   yang membungkus (wrap) mengelilingi pemain, jadi parallax terasa
+   saat berjalan/menoleh dan tidak menempel kamera. Jarak terjauh
+   sudut kotak ~340 m + tinggi 128 m masih di dalam far plane 420,
+   jadi tidak ada potongan segi delapan seperti bug kubah v1.1. */
+const CLOUD_BOX=480;
+function makeCloudLayer(nCloud,puffsPer,y0,y1,w0,w1,seed){
+ const geo=new THREE.SphereGeometry(1,7,5);
+ const mat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.85,
+  depthWrite:false,fog:false,flatShading:true,emissive:0x2a2a2a});
+ const mesh=new THREE.InstancedMesh(geo,mat,nCloud*puffsPer);
+ mesh.frustumCulled=false;mesh.renderOrder=-8;
+ mesh.castShadow=false;mesh.receiveShadow=false;
+ const R=rng(seed),clouds=[],col=new THREE.Color();let idx=0;
+ for(let i=0;i<nCloud;i++){
+  const c={x:(R()-.5)*CLOUD_BOX,z:(R()-.5)*CLOUD_BOX,
+   y:y0+R()*(y1-y0),w:w0+R()*(w1-w0),rot:R()*Math.PI,drift:.7+R()*.65,puffs:[]};
+  for(let j=0;j<puffsPer;j++){
+   const ox=(R()-.5)*.92,oz=(R()-.5)*.40;
+   const puff={ox,oz,oy:(R()-.5)*.09-Math.abs(ox)*.055,
+    s:.30+R()*.30,rot:(R()-.5)*.9};
+   // gumpalan bawah/tengah sedikit lebih gelap: kesan volume tanpa tekstur
+   const shade=clamp(.86+R()*.16-Math.abs(ox)*.10+puff.oy*1.4,.62,1);
+   mesh.setColorAt(idx++,col.setScalar(shade));
+   c.puffs.push(puff);
+  }
+  clouds.push(c);
+ }
+ if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+ scene.add(mesh);
+ return {mesh,mat,clouds};
+}
+const cloudFair=makeCloudLayer(16,6,86,128,34,78,7717);   // cerah: tipis, jarang
+const cloudOver=makeCloudLayer(12,7,64,88,54,98,9911);    // mendung: rendah, lebar
+cloudOver.mesh.visible=false;cloudOver.mat.opacity=0;
+const _cm4=new THREE.Matrix4(),_cq=new THREE.Quaternion(),_ce=new THREE.Euler(),
+ _cv=new THREE.Vector3(),_cs=new THREE.Vector3(),_cloudCol=new THREE.Color(),
+ _cloudCol2=new THREE.Color();
+const CLOUD_DAY=new THREE.Color(0xffffff),CLOUD_DUSK=new THREE.Color(0xffab84),
+ CLOUD_NIGHT=new THREE.Color(0x46536b),CLOUD_RAIN=new THREE.Color(0x646e7a);
+const cloudState={t:0,tint:"",dayF:0,duskF:0,fair:cloudFair,over:cloudOver};
+function layoutCloudLayer(L,px,pz,wx,wz,dt,grow){
+ let idx=0;
+ for(const c of L.clouds){
+  c.x+=wx*c.drift*dt;c.z+=wz*c.drift*dt;
+  // wrap mengelilingi pemain: awan jauh di belakang muncul lagi di depan
+  while(c.x-px>CLOUD_BOX/2)c.x-=CLOUD_BOX;
+  while(c.x-px<-CLOUD_BOX/2)c.x+=CLOUD_BOX;
+  while(c.z-pz>CLOUD_BOX/2)c.z-=CLOUD_BOX;
+  while(c.z-pz<-CLOUD_BOX/2)c.z+=CLOUD_BOX;
+  for(const p of c.puffs){
+   _ce.set(0,c.rot+p.rot,0);_cq.setFromEuler(_ce);
+   _cv.set(c.x+p.ox*c.w,c.y+p.oy*c.w,c.z+p.oz*c.w);
+   const sw=c.w*p.s*grow;
+   _cs.set(sw,sw*.30,sw*.62);
+   _cm4.compose(_cv,_cq,_cs);
+   L.mesh.setMatrixAt(idx++,_cm4);
+  }
+ }
+ L.mesh.instanceMatrix.needsUpdate=true;
+}
+function updateClouds(dt,t){
+ cloudState.t+=dt;
+ const px=G.p.x,pz=G.p.z;
+ const wind=1.5+G.rain*2.6,wx=wind*.86,wz=wind*.50; // angin menguat saat hujan
+ layoutCloudLayer(cloudFair,px,pz,wx,wz,dt,1);
+ layoutCloudLayer(cloudOver,px,pz,wx*1.15,wz*1.15,dt,.55+.45*G.rain);
+ // warna mengikuti waktu: putih siang, oranye senja, biru gelap malam,
+ // abu gelap saat hujan; sedikit dicampur warna horizon agar menyatu
+ const sd=Math.sin((t-6)/12*Math.PI);
+ const dayF=clamp(sd*2.2,0,1);
+ const duskF=clamp(1-Math.abs(sd)*2.8,0,1)*(t>5&&t<20.5?1:0);
+ _cloudCol.copy(CLOUD_NIGHT).lerp(CLOUD_DAY,dayF).lerp(CLOUD_DUSK,duskF*.75);
+ _cloudCol.lerp(CLOUD_RAIN,G.rain*.72).lerp(skyUni.bot.value,.16);
+ cloudState.tint=_cloudCol.getHexString();cloudState.dayF=dayF;cloudState.duskF=duskF;
+ cloudFair.mat.color.copy(_cloudCol);
+ cloudFair.mat.emissive.copy(_cloudCol).multiplyScalar(.26);
+ cloudFair.mat.opacity=clamp(lerp(.60,.88,dayF)+G.rain*.08,0,.95);
+ _cloudCol2.copy(_cloudCol).lerp(CLOUD_RAIN,.55).multiplyScalar(.78);
+ cloudOver.mat.color.copy(_cloudCol2);
+ cloudOver.mat.emissive.copy(_cloudCol2).multiplyScalar(.20);
+ cloudOver.mat.opacity=G.rain*.96;
+ cloudOver.mesh.visible=G.rain>.03;cloudState.overVisible=G.rain>.03;
+}
+layoutCloudLayer(cloudFair,32,32,0,0,0,1);
+layoutCloudLayer(cloudOver,32,32,0,0,0,.55);
+
 // tanah dasar jauh
 function noiseTex(base,speck,n){const cv=document.createElement("canvas");cv.width=cv.height=128;
  const c=cv.getContext("2d");c.fillStyle=base;c.fillRect(0,0,128,128);
@@ -1178,6 +1269,7 @@ function updateSky(dt){
   for(let i=0;i<pos.count;i++){let y=pos.getY(i)-dt*17;if(y<0)y=26;pos.setY(i,y);}
   pos.needsUpdate=true;}
  if(rainGain)rainGain.gain.value=settings.sound?G.rain*.09:0;
+ updateClouds(dt,t); // awan bergerak & berganti warna mengikuti waktu/cuaca
  // senter
  const p=G.p;
  if(p.light){p.battery=Math.max(0,p.battery-dt*.55);
@@ -1964,4 +2056,4 @@ window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,blockInfo,drawBigMap,drawMinimap,
  renderBag,togglePanel,toggleHeldMap,updateHud,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
- sky,sunDisc,moonDisc,ground,ZOMBIES_ENABLED,get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap}};
+ sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap}};
