@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.6 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.7 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -809,6 +809,12 @@ let handsReady=false,handsFailed=false,handsMixer=null,handsActions={},handsPose
   for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
   new THREE.GLTFLoader().parse(buf.buffer,"",gltf=>{
    const model=gltf.scene;
+   /* AKAR BUG v1.6 (tangan tidak terlihat di HP): ekspor glTF memetakan
+      Blender (x,y,z) -> (x,z,-y), jadi genggaman yang di Blender
+      (0.155,-0.36,-0.10) menjadi (0.155,-0.10,+0.36) = DI BELAKANG
+      kamera. Cerminkan Z agar geometri masuk ruang kamera (x,z,y):
+      genggaman tepat di VM_GRIP, tangan kiri di kiri, kanan di kanan. */
+   model.scale.set(1,1,-1);
    model.position.copy(VM_GRIP).multiplyScalar(-1);
    model.traverse(o=>{
     if(o.isMesh||o.isSkinnedMesh){
@@ -864,7 +870,7 @@ for(let i=0;i<26;i++){
  const wrap=new THREE.Group();wrap.add(fb.g);wrap.visible=false;scene.add(wrap);
  const m={g:wrap,fallback:fb,torso:fb.torso,glb:null,mixer:null,walk:null,atk:null,mats:[]};
  zombies.push({m,x:0,z:0,yaw:0,hp:60,active:false,dead:false,state:"wander",
-  tx:0,tz:0,atkCd:0,phase:Math.random()*6,speed:1.5+Math.random()*.8,corpseT:0,groanT:Math.random()*8,hitT:0,idx:i,percT:Math.random()*.3,atkAnim:false});
+  tx:0,tz:0,atkCd:0,windup:0,phase:Math.random()*6,speed:1.45+Math.random()*.75-(i%5===0?.45:0),corpseT:0,groanT:Math.random()*8,hitT:0,idx:i,percT:Math.random()*.3,atkAnim:false,animSpd:0});
 }
 /* Model zombie Blender (GLB tertanam base64 agar aman di WebView file://).
    Gagal muat = fallback model kotak lama, game tidak crash. */
@@ -1556,8 +1562,12 @@ function updateZombies(dt){
   }else{z.tx=p.x;z.tz=p.z;
    if(d>64)z.state="wander";}
   let tx,tz,spd;
-  if(z.state==="chase"){tx=z.tx;tz=z.tz;spd=z.speed*(night?1.85:1.62);}
-  else{spd=z.speed*.55;
+  /* Shambler pelan ala Project Zomboid: mengejar 1,0-2,2 m/s (malam
+     +12%, maks ~2,46) — jelas di bawah jalan pemain 3,6 dan lari 6,4,
+     jadi pemain selalu bisa kabur; stamina yang membatasi, bukan
+     kecepatan zombie. Sebagian zombie sangat lambat. */
+  if(z.state==="chase"){tx=z.tx;tz=z.tz;spd=z.speed*(night?1.12:1);}
+  else{spd=z.speed*.42;
    if(Math.hypot(z.tx-z.x,z.tz-z.z)<2||Math.random()<dt*.05){
     z.tx=z.x+(Math.random()-.5)*46;z.tz=z.z+(Math.random()-.5)*46;}
    tx=z.tx;tz=z.tz;}
@@ -1568,23 +1578,40 @@ function updateZombies(dt){
   /* Pengaman: hanya zombie yang benar-benar terlihat (model termuat
      atau fallback kotak tampil) yang boleh menyerang & bikin berdarah. */
   const zVisible=z.m.g.visible&&(zombieModelReady||z.m.fallback.g.visible);
-  if(z.state==="chase"&&d<1.65&&!G.car&&zVisible){
+  if(z.state==="chase"&&d<1.55&&!G.car&&zVisible){
    z.yaw=Math.atan2(p.x-z.x,p.z-z.z);
-   if(z.atkCd<=0){z.atkCd=1.05;z.atkAnim=true;hurtPlayer(7+Math.random()*8);}
+   if(z.atkCd<=0&&z.windup<=0){z.windup=.48;z.atkAnim=true;} // ancang-ancang
+   if(z.windup>0){z.windup-=dt;
+    if(z.windup<=0){z.atkCd=1.45;
+     if(d<1.95&&!G.car)hurtPlayer(7+Math.random()*8);}} // pukulan hanya bila masih dekat
   }else if(dd>.4){
+   z.windup=0;
    const targetYaw=Math.atan2(dx,dz);
    let dy=targetYaw-z.yaw;while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
-   z.yaw+=clamp(dy,-dt*2.6,dt*2.6);
+   z.yaw+=clamp(dy,-dt*1.7,dt*1.7);
    z.x+=Math.sin(z.yaw)*spd*dt;z.z+=Math.cos(z.yaw)*spd*dt;
    [z.x,z.z]=collide(z.x,z.z,.42);
-   z.phase+=dt*(z.state==="chase"?8.5:5.5);
+   z.phase+=dt*spd*3.4;
   }
   z.m.g.position.set(z.x,0,z.z);z.m.g.rotation.y=z.yaw;
   if(z.m.mixer){
-   const moving=dd>.4&&!(z.state==="chase"&&d<1.65);
-   if(z.m.walk){z.m.walk.timeScale=moving?(z.state==="chase"?1.5:.85):.25;
-    z.m.walk.setEffectiveWeight(z.atkAnim?.25:1);}
-   if(z.atkAnim&&z.m.atk){z.m.atk.reset();z.m.atk.setEffectiveWeight(1);z.m.atk.play();z.atkAnim=false;}
+   const moving=dd>.4&&!(z.state==="chase"&&d<1.55);
+   /* Walk disinkronkan ke kecepatan gerak nyata (siklus klip ~1,35 m)
+      agar kaki tidak meluncur; timeScale dihaluskan agar transisi
+      idle-jalan-serang tidak patah. */
+   const targetTs=moving?clamp(spd/1.35,.3,1.8):.18;
+   z.animSpd+=(targetTs-z.animSpd)*Math.min(1,dt*5);
+   if(z.m.walk){z.m.walk.timeScale=z.animSpd;
+    const wTarget=(z.windup>0||z.atkCd>1.1)?.3:1;
+    z.m.walk.setEffectiveWeight(z.m.walk.getEffectiveWeight()+(wTarget-z.m.walk.getEffectiveWeight())*Math.min(1,dt*6));}
+   if(z.atkAnim&&z.m.atk){z.m.atk.reset();z.m.atk.setEffectiveWeight(1);z.m.atk.fadeIn(.12);z.m.atk.play();z.atkAnim=false;}
+   /* pincang shambler: badan miring & bergoyang tidak sinkron dengan
+      kepala/bahu (fase berbeda per zombie), seret langkah asimetris */
+   if(z.m.glb){const sw=moving?1:.35;
+    z.m.glb.rotation.z=Math.sin(z.phase)*.05*sw;
+    z.m.glb.rotation.x=.03+Math.sin(z.phase*2+z.idx)*.018*sw;
+    z.m.glb.position.y=Math.abs(Math.sin(z.phase))*.035*sw
+     +(Math.sin(z.phase)>.72?.012*sw:0);}
    z.m.mixer.update(dt);
    for(const mt of z.m.mats)if(mt.emissive)mt.emissive.setHex(z.hitT>0?0x551111:0x000000);
   }else{
