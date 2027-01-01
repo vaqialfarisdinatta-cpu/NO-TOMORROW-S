@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.0 — survival zombie 3D third-person, kota Amerika luas.
+/* NO TOMORROW'S v1.1 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -61,8 +61,9 @@ const RECIPES=[
 ];
 
 /* ---------------- STATE ---------------- */
-const DEFSET={quality:"rendah",sens:100,fps:false,sound:true};
+const DEFSET={quality:"rendah",sens:100,fps:true,sound:true,bob:true};
 let settings=Object.assign({},DEFSET,JSON.parse(localStorage.getItem("nt_settings")||"{}"));
+if(settings.v!==11){settings.fps=true;settings.v=11;} // v1.1: FPS tampil default utk laporan performa
 let G=null; // game state saat main
 function newState(){
  return {mode:"menu",time:8.2,day:1,kills:0,rain:0,rainT:180,
@@ -78,26 +79,31 @@ function loadSave(){ try{return JSON.parse(localStorage.getItem("nt_save"))}catc
 function hasSave(){ return !!loadSave() }
 
 /* ---------------- RENDERER / SCENE ---------------- */
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
-renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const renderer=new THREE.WebGLRenderer({antialias:false,stencil:false,powerPreference:"high-performance"});
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate=false; // bayangan di-update berkala, bukan tiap frame
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.12;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 $("gl").appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x9fc3dd);
-scene.fog=new THREE.Fog(0x9fc3dd,60,190);
-const camera=new THREE.PerspectiveCamera(58,1,.1,600);
+scene.fog=new THREE.Fog(0x9fc3dd,42,125);
+const camera=new THREE.PerspectiveCamera(72,1,.08,420);
+camera.rotation.order="YXZ";
+scene.add(camera); // viewmodel senjata menempel di kamera
+let dynPR=1; // resolusi dinamis: mulai 1.0, naik/turun mengikuti FPS nyata
+function prRange(){return settings.quality==="sedang"?[.95,Math.min(devicePixelRatio||1,1.6)]:[.82,1.3];}
 function resize(){ const w=innerWidth,h=innerHeight;
- const pr=settings.quality==="sedang"?Math.min(devicePixelRatio||1,2):Math.min(devicePixelRatio||1,1.6);
- renderer.setPixelRatio(Math.max(pr,1.25)); // lantai resolusi: jangan burik
+ const[rMin,rMax]=prRange();dynPR=clamp(dynPR,rMin,rMax);
+ renderer.setPixelRatio(dynPR);
  renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); }
 addEventListener("resize",resize);
 
 const hemi=new THREE.HemisphereLight(0xcfe5ff,0x5a5a48,.85); scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xffe3b3,2.4);
 sun.castShadow=true;
-sun.shadow.mapSize.set(1024,1024);
-Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:220});
+sun.shadow.mapSize.set(512,512);
+Object.assign(sun.shadow.camera,{left:-40,right:40,top:40,bottom:-40,near:1,far:200});
 sun.shadow.bias=-0.0006; scene.add(sun); scene.add(sun.target);
 const moon=new THREE.DirectionalLight(0x8fb0dd,.0); scene.add(moon); scene.add(moon.target);
 const flash=new THREE.SpotLight(0xffe8c0,0,34,.62,.45,1.2); scene.add(flash); scene.add(flash.target);
@@ -109,15 +115,24 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(480,16,10),new THREE.ShaderMat
  fragmentShader:"uniform vec3 top;uniform vec3 bot;varying vec3 vP;void main(){float h=clamp(normalize(vP).y*1.6+.12,0.,1.);gl_FragColor=vec4(mix(bot,top,pow(h,.75)),1.);}"}));
 scene.add(sky);
 // tanah dasar jauh
-const groundMat=new THREE.MeshStandardMaterial({color:0x5d6b4a,roughness:1});
+function noiseTex(base,speck,n){const cv=document.createElement("canvas");cv.width=cv.height=128;
+ const c=cv.getContext("2d");c.fillStyle=base;c.fillRect(0,0,128,128);
+ let sd=12345;const rnd=()=>{sd=(sd*1664525+1013904223)>>>0;return sd/4294967296};
+ for(let i=0;i<n;i++){c.fillStyle=speck[i%speck.length];c.globalAlpha=.12+rnd()*.3;
+  c.fillRect(rnd()*128,rnd()*128,1+rnd()*3,1+rnd()*3);}
+ c.globalAlpha=1;const t=new THREE.CanvasTexture(cv);
+ t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;return t;}
+const grassTex=noiseTex("#5d6b4a",["#4c5c3c","#6d7f55","#7a8a5c","#55663f"],2600);grassTex.repeat.set(220,220);
+const grainTex=noiseTex("#ffffff",["#d9d9d9","#c4c4c4","#efefef","#b5b5b5"],1500);
+const groundMat=new THREE.MeshLambertMaterial({map:grassTex});
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2400,2400),groundMat);
 ground.rotation.x=-Math.PI/2; ground.position.y=-.06; ground.receiveShadow=true; scene.add(ground);
 
 /* merged-box builder: satu mesh per chunk, vertex colors */
-const MAT_WORLD=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,metalness:.02});
-const MAT_ROOF=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,transparent:true,opacity:1});
+const MAT_WORLD=new THREE.MeshLambertMaterial({vertexColors:true,map:grainTex});
+const MAT_ROOF=new THREE.MeshLambertMaterial({vertexColors:true,map:grainTex});
 class Builder{
- constructor(){this.pos=[];this.nor=[];this.col=[];this.idx=[];this.n=0;this.c=new THREE.Color()}
+ constructor(){this.pos=[];this.nor=[];this.col=[];this.uv=[];this.idx=[];this.n=0;this.c=new THREE.Color()}
  box(x,y,z,w,h,d,color,ry){
   const c=this.c.set(color),hw=w/2,hh=h/2,hd=d/2,cs=Math.cos(ry||0),sn=Math.sin(ry||0);
   const faces=[ // [normal, 4 corners]
@@ -130,15 +145,30 @@ class Builder{
   const shade=[1,.55,.82,.7,.9,.76];
   for(let f=0;f<6;f++){const[n,...vs]=faces[f];
    const nx=n[0]*cs+n[2]*sn,nz=-n[0]*sn+n[2]*cs;
-   for(const v of vs){this.pos.push(x+v[0]*cs+v[2]*sn,y+v[1],z-v[0]*sn+v[2]*cs);
+   for(const v of vs){const wx=x+v[0]*cs+v[2]*sn,wz=z-v[0]*sn+v[2]*cs;
+    this.pos.push(wx,y+v[1],wz);
     this.nor.push(nx,n[1],nz);
+    this.uv.push((wx+wz)*.32,(y+v[1]+wx)*.32);
     const s=shade[f];this.col.push(c.r*s,c.g*s,c.b*s);}
+   const b=this.n;this.idx.push(b,b+1,b+2,b,b+2,b+3);this.n+=4;}
+ }
+ prism(x,y,z,w,h,d,color){ // atap pelana: bubungan sejajar sumbu x
+  const c=this.c.set(color),hw=w/2,hd=d/2;
+  const A=[x-hw,y,z-hd],B=[x+hw,y,z-hd],C=[x+hw,y,z+hd],D=[x-hw,y,z+hd];
+  const E=[x-hw,y+h,z],F=[x+hw,y+h,z];
+  const quads=[[[0,.62,-.78],A,B,F,E,.95],[[0,.62,.78],C,D,E,F,.85],
+   [[-1,0,0],D,A,E,E,.72],[[1,0,0],B,C,F,F,.8],[[0,-1,0],D,C,B,A,.5]];
+  for(const[n,...vs]of quads){const sh=vs.pop();
+   for(const v of vs){this.pos.push(v[0],v[1],v[2]);this.nor.push(n[0],n[1],n[2]);
+    this.uv.push((v[0]+v[2])*.32,(v[1]+v[0])*.32);
+    this.col.push(c.r*sh,c.g*sh,c.b*sh);}
    const b=this.n;this.idx.push(b,b+1,b+2,b,b+2,b+3);this.n+=4;}
  }
  mesh(mat,shadow){const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.Float32BufferAttribute(this.pos,3));
   g.setAttribute("normal",new THREE.Float32BufferAttribute(this.nor,3));
   g.setAttribute("color",new THREE.Float32BufferAttribute(this.col,3));
+  g.setAttribute("uv",new THREE.Float32BufferAttribute(this.uv,2));
   g.setIndex(this.idx);
   const m=new THREE.Mesh(g,mat||MAT_WORLD);
   m.castShadow=shadow!==false;m.receiveShadow=true;return m;}
@@ -172,31 +202,77 @@ const COMMERCIAL=[
  {t:"kantor",n:"OFFICES",loot:"kantor",c:0xaeb6ba,sign:"#2c3438"},
  {t:"pom",n:"GAS & GO",loot:"bengkel",c:0xdcd6c8,sign:"#a8321f"},
 ];
+/* Distrik: tiap wilayah punya palet, bentuk, prop, zombie & loot khas.
+   pusat (komersial) · civic utara (polisi/klinik/sekolah/kantor) ·
+   industri timur (gudang/hardware/pom) · perumahan selatan/barat ·
+   pinggiran (peternakan/hutan). */
+const DISTRICTS={
+ pusat:{grass:0x5a6848,house:[0xd8cfb8,0xcbb59a,0xb7c0b2],roof:[0x5d4438,0x4c4f55],
+  pool:["supermarket","diner","kantor","hardware"],zombie:1.35,trees:.7},
+ civic:{grass:0x5f7050,house:[0xdde2e0,0xc9d2d8,0xd8cfb8],roof:[0x3f4a55,0x54606e],
+  pool:["polisi","klinik","sekolah","kantor"],zombie:1.15,trees:.9},
+ industri:{grass:0x66684e,house:[0xb8a888,0x9aa0a4,0xc7a06a],roof:[0x4c4f55,0x6b4a3a],
+  pool:["gudang","hardware","pom","gudang"],zombie:1.0,trees:.45},
+ perumahan:{grass:0x5d6b4a,house:HOUSE_COLORS,roof:ROOF_COLORS,
+  pool:["diner","supermarket","hardware"],zombie:.85,trees:1.15},
+ pinggiran:{grass:0x68784e,house:[0xe0d6c2,0xc4a888,0xb7c0b2],roof:[0x7a5540,0x6b4a3a],
+  pool:["pom","diner"],zombie:.55,trees:1.5},
+};
+function districtOf(cx,cz){
+ const r=Math.hypot(cx,cz);
+ if(r<230)return"pusat";
+ if(r>540)return"pinggiran";
+ const a=Math.atan2(cz,cx); // -z = utara
+ if(cz<-120&&Math.abs(cx)<420)return"civic";
+ if(cx>150)return"industri";
+ return"perumahan";
+}
 function blockInfo(bx,bz){
  const cx=bx*BLOCK+32,cz=bz*BLOCK+32,r=Math.hypot(cx,cz);
- if(bx===0&&bz===0)return{type:"spawn",cx,cz};
- if(r>WORLD-40)return{type:"forest",cx,cz};
+ const district=districtOf(cx,cz);
+ if(bx===0&&bz===0)return{type:"spawn",cx,cz,district:"perumahan"};
+ if(r>WORLD-40)return{type:"forest",cx,cz,district};
  const h=hash(bx,bz,7);
- if(r>560)return{type:h<.55?"forest":h<.8?"houses":"park",cx,cz};
- const commP=r<220?.42:r<400?.26:.12;
- if(h<commP){const ci=Math.floor(hash(bx,bz,8)*COMMERCIAL.length);
-  return{type:"commercial",com:COMMERCIAL[ci],cx,cz};}
- if(h<commP+.5)return{type:"houses",cx,cz};
- if(h<commP+.62)return{type:"park",cx,cz};
- if(h<commP+.72)return{type:"parking",cx,cz};
- return{type:"houses",cx,cz};
+ if(r>560)return{type:h<.5?"forest":h<.78?"houses":h<.9?"park":"parking",cx,cz,district};
+ const commP=district==="pusat"?.5:district==="civic"?.42:district==="industri"?.4:r<400?.2:.1;
+ if(h<commP){
+  const pool=DISTRICTS[district].pool;
+  const t=pool[Math.floor(hash(bx,bz,8)*pool.length)];
+  const com=COMMERCIAL.find(c=>c.t===t)||COMMERCIAL[0];
+  return{type:"commercial",com,cx,cz,district};}
+ if(h<commP+.5)return{type:"houses",cx,cz,district};
+ if(h<commP+.62)return{type:"park",cx,cz,district};
+ if(h<commP+.72)return{type:"parking",cx,cz,district};
+ return{type:"houses",cx,cz,district};
 }
 function tree(b,coll,x,z,s,R){
- b.box(x,1.1*s,z,.32*s,2.2*s,.32*s,0x5a4230);
- const g=[0x3f6034,0x4a6e38,0x36552e,0x55763c][Math.floor(R()*4)];
- b.box(x,3.1*s,z,2.2*s,2.4*s,2.2*s,g,R()*.8);
- b.box(x+.5*s,4.2*s,z-.3*s,1.5*s,1.6*s,1.5*s,g,R()*.8);
+ const g=[0x3f6034,0x4a6e38,0x36552e,0x55763c,0x6b7a3c][Math.floor(R()*5)];
+ if(R()<.42){ // pinus bertingkat
+  b.box(x,.9*s,z,.3*s,1.8*s,.3*s,0x4c3626);
+  b.box(x,2.2*s,z,2.3*s,1.5*s,2.3*s,g,R()*.6);
+  b.box(x,3.4*s,z,1.7*s,1.4*s,1.7*s,g,R()*.6);
+  b.box(x,4.5*s,z,1.05*s,1.3*s,1.05*s,g,R()*.6);
+ }else{ // rindang
+  b.box(x,1.15*s,z,.34*s,2.3*s,.34*s,0x5a4230);
+  b.box(x+.35*s,2.2*s,z,.16*s,1.1*s,.16*s,0x5a4230,.5);
+  b.box(x,3.25*s,z,2.5*s,2.1*s,2.5*s,g,R()*.8);
+  b.box(x+.65*s,4.15*s,z-.35*s,1.6*s,1.5*s,1.6*s,g,R()*.8);
+  b.box(x-.7*s,3.9*s,z+.45*s,1.3*s,1.2*s,1.3*s,g,R()*.8);
+ }
+ if(R()<.5)b.box(x+.9*s,.38*s,z+.7*s,1.1*s,.75*s,1.1*s,g,R()); // semak
  coll.push({x1:x-.3,z1:z-.3,x2:x+.3,z2:z+.3});
 }
+function bush(b,x,z,s,R){const g=[0x425c34,0x50683c,0x3a5230][Math.floor(R()*3)];
+ b.box(x,.34*s,z,1.15*s,.68*s,1.15*s,g,R()*.9);
+ b.box(x+.4*s,.55*s,z-.25*s,.8*s,.55*s,.8*s,g,R()*.9);}
 function carMesh(color){
  const b=new Builder();
  b.box(0,.55,0,1.85,.62,4.3,color);
- b.box(0,1.12,-.15,1.65,.58,2.1,0x1c2126);
+ b.box(0,.88,1.55,1.78,.14,1.15,color); // kap
+ b.box(0,1.12,-.15,1.65,.58,2.1,0x27333e); // kaca kabin
+ b.box(0,1.44,-.15,1.72,.09,2.2,color); // atap
+ b.box(0,.34,2.18,1.9,.3,.14,0x2c3034);b.box(0,.34,-2.18,1.9,.3,.14,0x2c3034); // bemper
+ b.box(-.98,.95,.75,.1,.22,.34,color);b.box(.98,.95,.75,.1,.22,.34,color); // spion
  for(const[wx,wz]of[[-.85,1.4],[.85,1.4],[-.85,-1.4],[.85,-1.4]])
   b.box(wx,.34,wz,.26,.68,.68,0x14171a);
  b.box(0,.62,2.16,1.5,.16,.06,0xfff2c8);
@@ -222,20 +298,40 @@ function building(ch,b,rb,cx,cz,w,d,h,wall,roof,doorSide,interior){
  wallRun(true,cz+hd,cx-hw,cx+hw,doorSide==="s"?cx:null);
  wallRun(false,cx-hw,cz-hd,cz+hd,doorSide==="w"?cz:null);
  wallRun(false,cx+hw,cz-hd,cz+hd,doorSide==="e"?cz:null);
- // jendela (visual, kaca gelap memantulkan langit)
- const winC=0x2c3e4a;
- for(let i=-1;i<=1;i++){if(i===0&&doorSide==="s")continue;
-  b.box(cx+i*w/3.4,h*.58,cz+hd+.03,1.3,1.25,.07,winC);
-  b.box(cx+i*w/3.4,h*.58,cz-hd-.03,1.3,1.25,.07,winC);}
- for(let i=-1;i<=1;i+=2){
-  b.box(cx+hw+.03,h*.58,cz+i*d/3.4,.07,1.25,1.3,winC);
-  b.box(cx-hw-.03,h*.58,cz+i*d/3.4,.07,1.25,1.3,winC);}
- // trim + atap berundak (low-poly)
+ // fondasi + lis bawah
+ b.box(cx,.22,cz,w+.24,.44,d+.24,0x7d7668);
+ // jendela berbingkai + palang tengah
+ const winC=0x33485a,frameC=0xe8e2d4;
+ const win=(x,z,vert)=>{const ww=vert?.09:1.34,dd=vert?1.34:.09;
+  b.box(x,h*.58,z,ww,1.34,dd,frameC);
+  b.box(x,h*.58,z,vert?.12:1.16,1.16,vert?1.16:.12,winC);
+  b.box(x,h*.58,z,vert?.13:.07,1.16,vert?.07:.13,frameC);
+  b.box(x,h*.58,z,vert?.13:1.16,.07,vert?1.16:.13,frameC);};
+ for(let i=-1;i<=1;i++){
+  if(!(i===0&&doorSide==="s"))win(cx+i*w/3.4,cz+hd+.04,false);
+  if(!(i===0&&doorSide==="n"))win(cx+i*w/3.4,cz-hd-.04,false);}
+ for(let i=-1;i<=1;i+=2){win(cx+hw+.04,cz+i*d/3.4,true);win(cx-hw-.04,cz+i*d/3.4,true);}
+ // pintu + teras kecil di sisi pintu
+ const ds=doorSide==="s"?1:-1;
+ if(doorSide==="s"||doorSide==="n"){
+  b.box(cx-1.05,1.15,cz+ds*(hd+.05),.16,2.3,.1,frameC);
+  b.box(cx+1.05,1.15,cz+ds*(hd+.05),.16,2.3,.1,frameC);
+  b.box(cx,.14,cz+ds*(hd+1.15),3.4,.28,2.3,0x9a8f7a); // lantai teras
+  if(w<=16){ // atap teras + tiang (rumah)
+   rb.box(cx,2.78,cz+ds*(hd+1.15),3.7,.16,2.6,roof);
+   b.box(cx-1.6,1.35,cz+ds*(hd+2.1),.16,2.7,.16,frameC);
+   b.box(cx+1.6,1.35,cz+ds*(hd+2.1),.16,2.7,.16,frameC);
+   bush(b,cx-2.6,cz+ds*(hd+.8),1,Math.random);bush(b,cx+2.6,cz+ds*(hd+.8),.85,Math.random);
+  }
+ }
+ // trim + atap: pelana utk rumah, datar berparapet utk komersial
  b.box(cx,h+.08,cz,w+.5,.18,d+.5,0xe8e2d4);
- if(w<=16){rb.box(cx,h+.55,cz,w+.7,.8,d+.7,roof);
-  rb.box(cx,h+1.25,cz,w*.72,.75,d*.72,roof);
-  rb.box(cx,h+1.9,cz,w*.42,.7,d*.42,roof);}
- else rb.box(cx,h+.3,cz,w+.7,.5,d+.7,roof);
+ if(w<=16){rb.prism(cx,h+.12,cz,w+1.1,1.9,d+1.1,roof);
+  rb.box(cx+w*.28,h+1.7,cz,.55,1.5,.55,0x8a5a4a); // cerobong
+  rb.box(cx+w*.28,h+2.5,cz,.7,.16,.7,0x6e4638);}
+ else{rb.box(cx,h+.32,cz,w+.7,.5,d+.7,roof);
+  rb.box(cx-w*.28,h+.85,cz-d*.2,2.2,.7,1.6,0x9aa0a4); // unit AC atap
+  rb.box(cx+w*.3,h+.8,cz+d*.18,1.7,.6,1.4,0x8d9299);}
  ch.roofs.push({x1:cx-hw,z1:cz-hd,x2:cx+hw,z2:cz+hd});
  if(interior)interior(cx,cz,w,d);
 }
@@ -273,7 +369,8 @@ function buildChunk(bx,bz){
  const ch={bx,bz,group:new THREE.Group(),colliders:[],containers:[],beds:[],roofs:[],cars:[],info};
  const x0=bx*BLOCK,z0=bz*BLOCK,cx=info.cx,cz=info.cz;
  // tanah blok + jalan barat & utara + trotoar + garis
- const grass=[0x5d6b4a,0x647550,0x55663f,0x6a7a52][Math.floor(R()*4)];
+ const dist=DISTRICTS[info.district]||DISTRICTS.perumahan;
+ const grass=[dist.grass,0x647550,0x55663f][Math.floor(R()*3)];
  b.box(cx,-.04,cz,BLOCK,.08,BLOCK,grass);
  b.box(x0,.0,cz,ROAD,.1,BLOCK,0x33373b);
  b.box(cx,.0,z0,BLOCK,.1,ROAD,0x33373b);
@@ -285,6 +382,24 @@ function buildChunk(bx,bz){
  for(const[lx,lz]of[[x0+ROAD/2+1,z0+16],[x0+16,z0+ROAD/2+1]]){
   b.box(lx,2.6,lz,.18,5.2,.18,0x3c4248);b.box(lx,5.25,lz,.7,.18,.35,0xf5e6b8);
   ch.colliders.push({x1:lx-.2,z1:lz-.2,x2:lx+.2,z2:lz+.2});}
+ // zebra cross di persimpangan barat-laut blok
+ for(let i=0;i<5;i++){b.box(x0-4.4+i*2.2,.06,z0+ROAD/2+2.6,1.3,.03,3.4,0xdcd8cc);
+  b.box(x0+ROAD/2+2.6,.06,z0-4.4+i*2.2,3.4,.03,1.3,0xdcd8cc);}
+ // rambu stop + hidran + kotak pos
+ const sx=x0+ROAD/2+1.6,sz=z0+ROAD/2+1.6;
+ b.box(sx,1.5,sz,.12,3,.12,0x8d9299);b.box(sx,3.15,sz,1.05,1.05,.08,0xa8321f,.78);
+ b.box(sx+2.2,.42,sz+.4,.42,.84,.42,0xb3402f);b.box(sx+2.2,.92,sz+.4,.55,.18,.55,0xd8d2c2);
+ b.box(sx+.4,.55,sz+2.4,.75,.62,.55,0x2e4a6b);b.box(sx+.4,.24,sz+2.4,.16,.5,.16,0x3c4248);
+ // tiang listrik sepanjang jalan barat
+ for(let i=0;i<2;i++){const pz=z0+10+i*44;
+  b.box(x0-ROAD/2-1.4,3.4,pz,.26,6.8,.26,0x4c3a2a);
+  b.box(x0-ROAD/2-1.4,6.35,pz,2.4,.18,.18,0x4c3a2a);
+  ch.colliders.push({x1:x0-ROAD/2-1.7,z1:pz-.3,x2:x0-ROAD/2-1.1,z2:pz+.3});}
+ // tong & peti berserakan dekat trotoar
+ for(let i=0;i<3;i++){if(R()<.55)continue;
+  const px=x0+ROAD/2+2.6+R()*3,pz=z0+8+R()*48;
+  if(R()<.5)b.box(px,.45,pz,.62,.9,.62,[0x5d6e72,0x7a5c38,0x4a5d43][i%3],R());
+  else b.box(px,.35,pz,.85,.7,.85,0x9a7648,R());}
  const parkCar=(x,z,ry)=>{
   const id="car_"+bx+"_"+bz+"_"+ch.cars.length;
   const saved=G&&G.cars[id];
@@ -299,11 +414,18 @@ function buildChunk(bx,bz){
  if(info.type==="spawn"||info.type==="houses"){
   const lots=info.type==="spawn"?[[0,0]]:[[-13,-13],[13,-13],[-13,13],[13,13]];
   lots.forEach(([ox,oz],i)=>{
-   if(info.type!=="spawn"&&R()<.12){ // lahan kosong berpohon
-    for(let k=0;k<5;k++)tree(b,ch.colliders,cx+ox-8+R()*16,cz+oz-8+R()*16,.9+R()*.5,R);return;}
+   if(info.type!=="spawn"&&R()<.12){ // lahan kosong
+    if(info.district==="pinggiran"){ // peternakan: gudang merah, pagar, jerami
+     building(ch,b,rb,cx+ox,cz+oz,10,8,4.2,0x9e3a2c,0x6e4638,"s",null);
+     for(let fx=-10;fx<=10;fx+=2.5){b.box(cx+ox+fx,.55,cz+oz+9,2.4,.16,.12,0x8a6a48);
+      b.box(cx+ox+fx,.95,cz+oz+9,2.4,.16,.12,0x8a6a48);}
+     for(let k=0;k<4;k++)b.box(cx+ox-8+R()*16,.65,cz+oz+11+R()*4,1.5,1.3,1.5,0xd8c86a,R());
+     addContainer(ch,cx+ox,cz+oz+5.4,"gudang","Gudang Peternakan","farm_"+bx+"_"+bz+"_"+i);
+    }else for(let k=0;k<5;k++)tree(b,ch.colliders,cx+ox-8+R()*16,cz+oz-8+R()*16,.9+R()*.5,R);
+    return;}
    const hx=cx+ox,hz=cz+oz,w=11+R()*2,d=9+R()*2;
-   const wall=HOUSE_COLORS[Math.floor(R()*HOUSE_COLORS.length)];
-   const roof=ROOF_COLORS[Math.floor(R()*ROOF_COLORS.length)];
+   const wall=dist.house[Math.floor(R()*dist.house.length)];
+   const roof=dist.roof[Math.floor(R()*dist.roof.length)];
    b.box(hx,.03,hz+ (oz<0?-1:1)*(d/2+4),4.4,.06,8,0x8f8b82); // driveway
    building(ch,b,rb,hx,hz,w,d,3.3,wall,roof,oz<0?"n":"s",
     (ix,iz,iw,id2)=>houseInterior(ch,b,ix,iz,iw,id2,R,"h_"+bx+"_"+bz+"_"+i));
@@ -311,6 +433,8 @@ function buildChunk(bx,bz){
    for(let fx=-9;fx<=9;fx+=3)if(Math.abs(fx)>2)
     b.box(hx+fx,.5,hz+(oz<0?-1:1)*(d/2+7.5),2.8,1,.12,0xd8d2c2);
    tree(b,ch.colliders,hx-8.5,hz-6,1+R()*.4,R);
+   bush(b,hx+8,hz+5.5,1.1,R);bush(b,hx-7.5,hz+6.5,.9,R);
+   if(R()<.6)tree(b,ch.colliders,hx+9,hz-6.5,.8+R()*.4,R);
    if(R()<.55)parkCar(hx+3.4,hz+(oz<0?-1:1)*(d/2+4.5),oz<0?Math.PI:0);
   });
   if(info.type==="spawn"){ // lingkungan rumah spawn tetap hidup
@@ -336,6 +460,29 @@ function buildChunk(bx,bz){
   });
   const sign=signMesh(com.n,com.sign,"#f2ecdc",Math.min(16,w*.62));
   sign.position.set(cx,h+.1,cz+d/2+.45);ch.group.add(sign);
+  /* kesan fasad per tipe bangunan */
+  const acc=parseInt(com.sign.slice(1),16);
+  b.box(cx,h-.55,cz+d/2+.22,w*.92,.5,.3,acc); // strip aksen di bawah papan nama
+  if(com.t==="diner"||com.t==="supermarket"){ // awning miring
+   for(let i=0;i<6;i++)b.box(cx-w/2+3+i*(w-6)/5,2.95,cz+d/2+1.15,(w-6)/5-.15,.14,2.3,
+    i%2?0xe8e2d4:acc);}
+  if(com.t==="polisi"||com.t==="klinik"||com.t==="sekolah"){ // tiang bendera + tangga masuk
+   b.box(cx-w/2+3,3.4,cz+d/2+4.5,.14,6.8,.14,0xb8bcc0);
+   b.box(cx-w/2+4.1,6.3,cz+d/2+4.5,2.1,.85,.06,com.t==="klinik"?0xe8e2d4:0x2e4a6b);
+   b.box(cx,.22,cz+d/2+2.6,6,.44,3.4,0x9a968c);}
+  if(com.t==="gudang"||com.t==="hardware"){ // pintu gulung + tumpukan peti/barrel
+   for(let i=0;i<3;i++)b.box(cx-w/4+i*w/4,1.7,cz+d/2+.14,3.6,3.4,.16,0x6e747a);
+   for(let i=0;i<5;i++){const px=cx-w/2+2+R()*(w-4);
+    if(R()<.5)b.box(px,.5,cz+d/2+3.2+R()*2,1,1,1,0x9a7648,R());
+    else b.box(px,.48,cz+d/2+3.2+R()*2,.66,.96,.66,0x5d6e72,R());}}
+  if(com.t==="kantor"){ // deretan jendela kaca lantai atas
+   for(let i=0;i<7;i++)b.box(cx-w/2+3+i*(w-6)/6,5.6,cz+d/2+.06,2.2,1.7,.1,0x3d5468);}
+  if(com.t==="sekolah"){ // lapangan + ring basket
+   b.box(cx,0.04,cz+d/2+16,20,.06,11,0x8a6a52);
+   b.box(cx-8,1.9,cz+d/2+16,.16,3.8,.16,0x8d9299);
+   b.box(cx-7.4,3.5,cz+d/2+16,1.3,.9,.08,0xe8e2d4);}
+  if(com.t==="klinik")b.box(cx,3.6,cz+d/2+.24,1.7,.55,.2,0xb3402f),
+   b.box(cx,3.6,cz+d/2+.24,.55,1.7,.2,0xb3402f); // palang merah
   if(com.t==="pom"){ // kanopi + pompa
    for(const[px,pz]of[[-7,0],[7,0],[-7,8],[7,8]]){
     b.box(cx+px,2.4,cz+d/2+5+pz,.4,4.8,.4,0xb8bcc0);
@@ -375,10 +522,15 @@ function buildChunk(bx,bz){
 
  const worldMesh=b.mesh(MAT_WORLD);ch.group.add(worldMesh);
  ch.roofMesh=rb.mesh(MAT_ROOF);ch.group.add(ch.roofMesh);
+ /* frustum culling per chunk: bounding sphere eksplisit agar Three.js
+    melewati chunk di luar pandangan; simulasi chunk tetap berjalan */
+ ch.center=new THREE.Vector3(cx,3,cz);ch.radius=58;
+ for(const m of[worldMesh,ch.roofMesh]){
+  m.frustumCulled=true;m.geometry.computeBoundingSphere();}
  scene.add(ch.group);
  return ch;
 }
-function chunkRadius(){return settings.quality==="sedang"?3:2}
+function chunkRadius(){return settings.quality==="sedang"?2:1}
 function updateChunks(px,pz){
  const cbx=Math.floor(px/BLOCK),cbz=Math.floor(pz/BLOCK),rad=chunkRadius();
  const need=[];
@@ -398,6 +550,27 @@ function updateChunks(px,pz){
   for(const r of ch.roofs)if(px>r.x1&&px<r.x2&&pz>r.z1&&pz<r.z2){inside=true;break}
   if(ch.roofMesh)ch.roofMesh.visible=!inside;}
 }
+const _frustum=new THREE.Frustum(),_pm=new THREE.Matrix4(),_sph=new THREE.Sphere();
+let cullT=0;
+function updateCulling(dt){
+ /* Hanya RENDER yang dimatikan untuk chunk jauh di belakang kamera.
+    Zombie AI, waktu, cuaca, suara & simulasi tetap update tiap frame
+    di loop utama — culling tidak menyentuh update sama sekali.
+    Margin radius besar + hanya chunk >72 m yang disembunyikan manual,
+    jadi tidak ada pop-in saat menoleh dan bayangan dekat tetap benar
+    (frustum bayangan matahari hanya ±40 m dari pemain). */
+ cullT-=dt;if(cullT>0)return;cullT=.14;
+ camera.updateMatrixWorld();
+ _pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+ _frustum.setFromProjectionMatrix(_pm);
+ const px=camera.position.x,pz=camera.position.z;
+ for(const ch of chunks.values()){
+  const d=Math.hypot(ch.center.x-px,ch.center.z-pz);
+  if(d<=72){ch.group.visible=true;continue;}
+  _sph.set(ch.center,ch.radius+16);
+  ch.group.visible=_frustum.intersectsSphere(_sph);
+ }
+}
 function processBuildQueue(budgetMs){
  const t0=performance.now();
  while(buildQueue.length&&performance.now()-t0<budgetMs){
@@ -412,11 +585,14 @@ function nearbyChunks(x,z){
 }
 /* collision lingkaran vs AABB, geser keluar */
 function collide(x,z,r){
- for(const ch of nearbyChunks(x,z))for(const c of ch.colliders){
+ const cbx=Math.floor(x/BLOCK),cbz=Math.floor(z/BLOCK);
+ for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+  const ch=chunks.get((cbx+dx)+","+(cbz+dz));if(!ch)continue;
+  for(const c of ch.colliders){
   const nx=clamp(x,c.x1,c.x2),nz=clamp(z,c.z1,c.z2);
   let dx=x-nx,dz=z-nz;const d2=dx*dx+dz*dz;
   if(d2<r*r){if(d2<1e-6){x=c.x2+r;continue}
-   const d=Math.sqrt(d2);x=nx+dx/d*r;z=nz+dz/d*r;}}
+   const d=Math.sqrt(d2);x=nx+dx/d*r;z=nz+dz/d*r;}}}
  for(const c of placedColliders){
   const nx=clamp(x,c.x1,c.x2),nz=clamp(z,c.z1,c.z2);
   let dx=x-nx,dz=z-nz;const d2=dx*dx+dz*dz;
@@ -430,7 +606,7 @@ const GEO={torso:new THREE.BoxGeometry(.52,.72,.3),head:new THREE.BoxGeometry(.3
  hair:new THREE.BoxGeometry(.37,.14,.37)};
 function humanoid(shirt,pants,skin,hair,zombie){
  const g=new THREE.Group();
- const M=c=>new THREE.MeshStandardMaterial({color:c,roughness:.9});
+ const M=c=>new THREE.MeshLambertMaterial({color:c});
  const torso=new THREE.Mesh(GEO.torso,M(shirt));torso.position.y=1.28;g.add(torso);
  const head=new THREE.Mesh(GEO.head,M(skin));head.position.y=1.86;g.add(head);
  const hairM=new THREE.Mesh(GEO.hair,M(hair));hairM.position.y=2.06;g.add(hairM);
@@ -462,28 +638,70 @@ function animateHumanoid(m,phase,speedAmt,crouch,attackT,zombie){
  m.torso.rotation.x=crouch?.42:(zombie?.14:.06*speedAmt);
 }
 const playerModel=humanoid(0x4a5d43,0x3a3f4a,0xd9a37e,0x2c2018,false);
+playerModel.g.visible=false; // first person: model pemain tidak ditampilkan
 scene.add(playerModel.g);
+/* viewmodel first-person: hanya senjata, tanpa tangan sama sekali.
+   Tangan kosong = layar bersih selain crosshair. */
+const viewModel=new THREE.Group();
+viewModel.position.set(.34,-.36,-.72);
+camera.add(viewModel);
+const VM_WEAPONS={};
+(function(){
+ const M=c=>new THREE.MeshLambertMaterial({color:c});
+ const box=(parent,w,h,d,c,x,y,z,rx,rz)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));
+  m.position.set(x||0,y||0,z||0);if(rx)m.rotation.x=rx;if(rz)m.rotation.z=rz;parent.add(m);return m;};
+ const mk=id=>{const g=new THREE.Group();g.visible=false;viewModel.add(g);VM_WEAPONS[id]=g;return g;};
+ let g=mk("bat"); // tongkat bisbol miring ke depan
+ box(g,.055,.62,.055,0x9a7648,0,.16,-.1,.9,.25);box(g,.07,.16,.07,0x6e543a,0,-.12,.08,.9,.25);
+ g=mk("kapak");
+ box(g,.045,.58,.045,0x7a6248,0,.1,-.08,.85,.2);
+ box(g,.05,.2,.3,0x8d9299,0,.34,-.3,.2);box(g,.055,.26,.1,0xb8bcc0,0,.34,-.44,.2);
+ g=mk("pisau");
+ box(g,.035,.16,.05,0x3a3f4a,0,-.05,.02,.7,.15);
+ box(g,.012,.3,.07,0xc8ccd0,0,.14,-.12,.7,.15);
+ g=mk("palu");
+ box(g,.04,.44,.04,0x9a7648,0,.05,-.05,.85,.2);
+ box(g,.07,.11,.24,0x6b6f72,0,.27,-.24,.15);
+ g=mk("pistol"); // mengarah ke crosshair
+ box(g,.055,.09,.34,0x24282c,0,.03,-.12);
+ box(g,.05,.17,.09,0x2e3338,0,-.08,.02,.28);
+ box(g,.02,.05,.02,0x111417,0,.1,-.28);
+ /* dasbor mobil (pandangan pengemudi) */
+ const dash=new THREE.Group();dash.visible=false;camera.add(dash);VM_WEAPONS.__dash=dash;
+ const dm=new THREE.Mesh(new THREE.BoxGeometry(1.7,.34,.5),M(0x22261f));
+ dm.position.set(0,-.52,-.78);dm.rotation.x=.32;dash.add(dm);
+ const wheel=new THREE.Mesh(new THREE.TorusGeometry(.21,.028,8,20),M(0x171a17));
+ wheel.position.set(-.34,-.34,-.62);wheel.rotation.x=.5;dash.add(wheel);
+ const spoke=new THREE.Mesh(new THREE.BoxGeometry(.4,.045,.03),M(0x2c302a));
+ spoke.position.copy(wheel.position);spoke.rotation.x=.5;dash.add(spoke);
+})();
+function updateViewModel(){
+ const w=G&&G.p.weapon;
+ for(const k in VM_WEAPONS)VM_WEAPONS[k].visible=(k===w);
+ if(VM_WEAPONS.__dash)VM_WEAPONS.__dash.visible=!!(G&&G.car);
+}
 
 /* ---------------- ZOMBIE ---------------- */
 const ZOMBIE_SKINS=[0x9aa583,0x8a9478,0xa8a58c],ZOMBIE_SHIRTS=[0x5d5348,0x4a4f5d,0x6b4a42,0x555f4a,0x71665a];
 const zombies=[];
-for(let i=0;i<36;i++){
+for(let i=0;i<26;i++){
  const m=humanoid(ZOMBIE_SHIRTS[i%5],0x3c3a36,ZOMBIE_SKINS[i%3],0x241c14,true);
  m.g.visible=false;scene.add(m.g);
  zombies.push({m,x:0,z:0,yaw:0,hp:60,active:false,dead:false,state:"wander",
-  tx:0,tz:0,atkCd:0,phase:Math.random()*6,speed:1.5+Math.random()*.8,corpseT:0,groanT:Math.random()*8,hitT:0});
+  tx:0,tz:0,atkCd:0,phase:Math.random()*6,speed:1.5+Math.random()*.8,corpseT:0,groanT:Math.random()*8,hitT:0,idx:i,percT:Math.random()*.3});
 }
 function zombieTargetCount(){
  if(!G)return 0;
  const info=blockInfo(Math.floor(G.p.x/BLOCK),Math.floor(G.p.z/BLOCK));
- let base=info.type==="commercial"?16:info.type==="forest"?5:info.type==="park"?8:11;
+ let base=info.type==="commercial"?11:info.type==="forest"?3:info.type==="park"?5:7;
+ base*=(DISTRICTS[info.district]||DISTRICTS.perumahan).zombie;
  const night=(G.time<5.5||G.time>19.5);
- if(night)base*=1.5;
- if(settings.quality==="sedang")base*=1.3;
- return Math.min(30,Math.round(base));
+ if(night)base*=1.4;
+ if(settings.quality==="sedang")base*=1.45;
+ return Math.min(settings.quality==="sedang"?26:17,Math.round(base));
 }
 function spawnZombie(z){
- const a=Math.random()*Math.PI*2,d=42+Math.random()*38;
+ const a=Math.random()*Math.PI*2,d=36+Math.random()*30;
  z.x=clamp(G.p.x+Math.cos(a)*d,-WORLD,WORLD);
  z.z=clamp(G.p.z+Math.sin(a)*d,-WORLD,WORLD);
  z.hp=55+Math.random()*45;z.active=true;z.dead=false;z.state="wander";
@@ -496,7 +714,8 @@ function makeNoise(x,z,radius){
 function losBlocked(x1,z1,x2,z2){
  const d=Math.hypot(x2-x1,z2-z1),steps=Math.floor(d/1.2);
  for(let i=2;i<steps-1;i++){const t=i/steps,px=lerp(x1,x2,t),pz=lerp(z1,z2,t);
-  for(const ch of nearbyChunks(px,pz))for(const c of ch.colliders)
+  const ch=chunks.get(Math.floor(px/BLOCK)+","+Math.floor(pz/BLOCK));
+  if(ch)for(const c of ch.colliders)
    if(px>c.x1&&px<c.x2&&pz>c.z1&&pz<c.z2)return true;}
  return false;
 }
@@ -512,13 +731,13 @@ function damageZombie(z,dmg,fromX,fromZ){
 }
 
 /* ---------------- OBJEK DIBANGUN ---------------- */
-let placedGroup=null,placedColliders=[];
+let placedGroup=null,placedColliders=[],flameMeshes=[],nearFires=[],fireT=0;
 const fireLights=[];
 for(let i=0;i<4;i++){const L=new THREE.PointLight(0xff8a3c,0,13,1.6);scene.add(L);fireLights.push(L);}
 function rebuildPlaced(){
  if(placedGroup){scene.remove(placedGroup);
   placedGroup.traverse(o=>{if(o.geometry)o.geometry.dispose()});}
- placedGroup=new THREE.Group();placedColliders=[];
+ placedGroup=new THREE.Group();placedColliders=[];flameMeshes=[];nearFires=[];fireT=0;
  const b=new Builder();
  for(const p of (G?G.placed:[])){
   if(p.type==="barricade"){
@@ -535,8 +754,8 @@ function rebuildPlaced(){
     b.box(p.x+Math.cos(a)*.55,.16,p.z+Math.sin(a)*.55,.34,.3,.34,0x7d7f78);}
    b.box(p.x,.14,p.z,.9,.22,.24,0x5a4230,.6);b.box(p.x,.14,p.z,.9,.22,.24,0x4c3626,-.7);
    const flame=new THREE.Mesh(new THREE.ConeGeometry(.34,.95,7),
-    new THREE.MeshStandardMaterial({color:0xff8a3c,emissive:0xff6a1a,emissiveIntensity:2.2,transparent:true,opacity:.92}));
-   flame.position.set(p.x,.62,p.z);flame.name="flame";placedGroup.add(flame);
+    new THREE.MeshLambertMaterial({color:0xff8a3c,emissive:0xff6a1a,transparent:true,opacity:.92}));
+   flame.position.set(p.x,.62,p.z);flame.name="flame";placedGroup.add(flame);flameMeshes.push(flame);
   }
  }
  placedGroup.add(b.mesh(MAT_WORLD));
@@ -584,7 +803,8 @@ function playSound(kind){
 }
 
 /* ---------------- INVENTORY / LOOT ---------------- */
-function invWeight(){return G.inv.reduce((s,i)=>s+ITEMS[i.id].w*i.qty,0)}
+let cachedWeight=0;
+function invWeight(){cachedWeight=G.inv.reduce((s,i)=>s+ITEMS[i.id].w*i.qty,0);return cachedWeight;}
 function countItem(id){const i=G.inv.find(x=>x.id===id);return i?i.qty:0}
 function addItem(id,qty,dur){
  qty=qty||1;
@@ -611,56 +831,111 @@ function rollLoot(type){
  return out;
 }
 
-/* ---------------- INPUT ---------------- */
+/* ---------------- INPUT (Pointer Events, multitouch, respon seketika) ----------------
+   Semua pointer ditangani langsung di event (tidak menunggu frame render):
+   joystick, geser kamera, dan tombol bisa dipakai bersamaan tanpa saling
+   membatalkan karena masing-masing memegang pointerId + setPointerCapture. */
 const input={ix:0,iz:0,keys:{},attackHeld:false};
-let camYaw=Math.PI,camPitch=.42,camDist=7.5,paused=false,openPanel=null;
+let camYaw=Math.PI,camPitch=0,paused=false,openPanel=null;
 function toast(msg,ms){const t=$("toast");t.textContent=msg;t.classList.remove("hidden");
  clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.add("hidden"),ms||2600);}
+/* umpan balik visual seketika + aksi di pointerdown (tanpa delay klik) */
+function pressable(el,onDown,onUp){
+ let pid=null;
+ el.addEventListener("pointerdown",e=>{
+  e.preventDefault();e.stopPropagation();ensureAudio();
+  pid=e.pointerId;try{el.setPointerCapture(pid)}catch(err){}
+  el.classList.add("pressed");
+  if(onDown)onDown(e);
+ },{passive:false});
+ const release=e=>{
+  if(pid!==null&&e.pointerId!==pid)return;
+  pid=null;el.classList.remove("pressed");
+  if(onUp)onUp(e);
+ };
+ el.addEventListener("pointerup",release);
+ el.addEventListener("pointercancel",release);
+ el.addEventListener("contextmenu",e=>e.preventDefault());
+}
 (function(){
- const joy=$("joy"),knob=$("joyKnob");let joyId=null;
- const setKnob=(dx,dy)=>{knob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`};
- joy.addEventListener("pointerdown",e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);move(e)});
- joy.addEventListener("pointermove",e=>{if(e.pointerId===joyId)move(e)});
- const end=e=>{if(e.pointerId===joyId){joyId=null;input.ix=0;input.iz=0;setKnob(0,0)}};
- joy.addEventListener("pointerup",end);joy.addEventListener("pointercancel",end);
- function move(e){const r=joy.getBoundingClientRect();
-  let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);
-  const d=Math.hypot(dx,dy),max=r.width/2-8;
-  if(d>max){dx*=max/d;dy*=max/d}
-  setKnob(dx,dy);input.ix=dx/max;input.iz=-dy/max;}
- // drag kamera di canvas
- let dragId=null,lx=0,ly=0,moved=0,downT=0;
- const el=renderer.domElement;
- el.addEventListener("pointerdown",e=>{dragId=e.pointerId;lx=e.clientX;ly=e.clientY;moved=0;downT=performance.now();ensureAudio()});
- el.addEventListener("pointermove",e=>{if(e.pointerId!==dragId)return;
-  const dx=e.clientX-lx,dy=e.clientY-ly;lx=e.clientX;ly=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
-  const s=.0052*(settings.sens/100);
-  camYaw-=dx*s;camPitch=clamp(camPitch+dy*s*.8,.06,1.25);});
- el.addEventListener("pointerup",e=>{if(e.pointerId===dragId){
-  if(moved<6&&performance.now()-downT<260&&G&&G.mode==="play"&&!paused)attack();
-  dragId=null;}});
- const bindBtn=(id,fn,hold)=>{const b=$(id);
-  b.addEventListener("pointerdown",e=>{e.preventDefault();ensureAudio();fn(true)});
-  if(hold){b.addEventListener("pointerup",()=>fn(false));
-   b.addEventListener("pointerleave",()=>fn(false));}};
- bindBtn("tbAttack",v=>{input.attackHeld=v;if(v&&!paused)attack()},true);
- bindBtn("tbInteract",()=>{if(!paused)interact()});
- bindBtn("tbRun",()=>{if(G){G.p.run=!G.p.run;$("tbRun").classList.toggle("on",G.p.run)}});
- bindBtn("tbCrouch",()=>{if(G){G.p.crouch=!G.p.crouch;$("tbCrouch").classList.toggle("on",G.p.crouch)}});
- bindBtn("tbLight",()=>toggleLight());
- bindBtn("tbWeapon",()=>cycleWeapon());
+ /* --- joystick: deadzone kecil, respon langsung --- */
+ const joy=$("joy"),knob=$("joyKnob");let joyId=null,joyCx=0,joyCy=0,joyMax=50;
+ const setKnob=(dx,dy)=>{knob.style.transform=
+  "translate(calc(-50% + "+dx+"px),calc(-50% + "+dy+"px))";};
+ function joyMove(e){
+  let dx=e.clientX-joyCx,dy=e.clientY-joyCy;
+  const d=Math.hypot(dx,dy);
+  if(d>joyMax){dx*=joyMax/d;dy*=joyMax/d;}
+  setKnob(dx,dy);
+  let nx=dx/joyMax,ny=-dy/joyMax;
+  const m=Math.hypot(nx,ny),dz=.07;
+  if(m<dz){input.ix=0;input.iz=0;}
+  else{const sc=(m-dz)/(1-dz)/m;input.ix=nx*sc;input.iz=ny*sc;}
+ }
+ joy.addEventListener("pointerdown",e=>{
+  e.preventDefault();e.stopPropagation();ensureAudio();
+  joyId=e.pointerId;try{joy.setPointerCapture(joyId)}catch(err){}
+  const r=joy.getBoundingClientRect();
+  joyCx=r.left+r.width/2;joyCy=r.top+r.height/2;joyMax=r.width/2-10;
+  joyMove(e);
+ },{passive:false});
+ joy.addEventListener("pointermove",e=>{if(e.pointerId===joyId)joyMove(e);});
+ const joyEnd=e=>{if(e.pointerId===joyId){joyId=null;input.ix=0;input.iz=0;setKnob(0,0);}};
+ joy.addEventListener("pointerup",joyEnd);
+ joy.addEventListener("pointercancel",joyEnd);
+ /* --- geser kamera first-person di seluruh layar (di bawah tombol) --- */
+ const look=$("lookLayer");let lookId=null,lx=0,ly=0;
+ look.addEventListener("pointerdown",e=>{
+  e.preventDefault();ensureAudio();
+  lookId=e.pointerId;try{look.setPointerCapture(lookId)}catch(err){}
+  lx=e.clientX;ly=e.clientY;
+ },{passive:false});
+ look.addEventListener("pointermove",e=>{
+  if(e.pointerId!==lookId)return;
+  /* pakai semua titik coalesced agar geseran cepat tidak patah-patah */
+  const pts=e.getCoalescedEvents?e.getCoalescedEvents():[e];
+  let dx=0,dy=0;
+  for(const pt of pts){dx+=pt.clientX-lx;dy+=pt.clientY-ly;lx=pt.clientX;ly=pt.clientY;}
+  if(!G||G.mode!=="play"||paused)return;
+  const k=.0029*(settings.sens/100); // default terasa ~1:1, tidak liar
+  camYaw-=dx*k;
+  camPitch=clamp(camPitch-dy*k,-1.25,1.25);
+ });
+ const lookEnd=e=>{if(e.pointerId===lookId)lookId=null;};
+ look.addEventListener("pointerup",lookEnd);
+ look.addEventListener("pointercancel",lookEnd);
+ /* --- tombol aksi: area sentuh diperbesar via CSS ::after --- */
+ pressable($("tbAttack"),()=>{input.attackHeld=true;if(!paused)attack();},
+  ()=>{input.attackHeld=false;});
+ pressable($("tbInteract"),()=>{if(!paused)interact();});
+ pressable($("tbRun"),()=>{if(G){G.p.run=!G.p.run;$("tbRun").classList.toggle("on",G.p.run);}});
+ pressable($("tbCrouch"),()=>{if(G){G.p.crouch=!G.p.crouch;$("tbCrouch").classList.toggle("on",G.p.crouch);}});
+ pressable($("tbLight"),()=>toggleLight());
+ pressable($("tbWeapon"),()=>cycleWeapon());
+ pressable($("btnPause"),()=>togglePanel("panelPause"));
+ pressable($("btnBag"),()=>togglePanel("panelBag"));
+ pressable($("btnCraft"),()=>togglePanel("panelCraft"));
+ pressable($("btnMap"),()=>togglePanel("panelMap"));
+ /* tombol menu/panel: visual seketika, aksi tetap click agar tidak dobel */
+ document.querySelectorAll(".mbtn,.closeRow button,#mapTools button").forEach(b=>{
+  b.addEventListener("pointerdown",e=>{ensureAudio();b.classList.add("pressed");
+   try{b.setPointerCapture(e.pointerId)}catch(err){}});
+  const off=()=>b.classList.remove("pressed");
+  b.addEventListener("pointerup",off);b.addEventListener("pointercancel",off);
+ });
  addEventListener("keydown",e=>{input.keys[e.code]=true;ensureAudio();
   if(!G||G.mode!=="play")return;
   if(e.code==="KeyE"&&!paused)interact();
   if(e.code==="KeyF"&&!paused)attack();
   if(e.code==="KeyR")cycleWeapon();
-  if(e.code==="KeyC"&&G){G.p.crouch=!G.p.crouch;$("tbCrouch").classList.toggle("on",G.p.crouch)}
+  if(e.code==="KeyC"&&G){G.p.crouch=!G.p.crouch;$("tbCrouch").classList.toggle("on",G.p.crouch);}
   if(e.code==="KeyL")toggleLight();
-  if(e.code==="Tab"){e.preventDefault();togglePanel("panelBag")}
+  if(e.code==="Tab"){e.preventDefault();togglePanel("panelBag");}
   if(e.code==="KeyM")togglePanel("panelMap");
   if(e.code==="Escape")togglePanel("panelPause");
  });
  addEventListener("keyup",e=>input.keys[e.code]=false);
+ addEventListener("contextmenu",e=>e.preventDefault());
 })();
 function toggleLight(){
  if(!G)return;
@@ -683,36 +958,43 @@ function updateWeaponHud(){
  else if(w){const it=G.inv.find(i=>i.id===w);
   $("weaponAmmo").textContent="Kondisi: "+Math.max(0,Math.round(it?it.dur:0))+"%";}
  else $("weaponAmmo").textContent="";
- for(const k in playerModel.weapons)playerModel.weapons[k].visible=(k===w);
+ updateViewModel();
 }
 
 /* ---------------- INTERAKSI & COMBAT ---------------- */
 let nearestInteract=null;
 function scanInteract(){
  nearestInteract=null;if(!G||G.mode!=="play")return;
- const p=G.p;let best=2.6;
- if(G.car){nearestInteract={kind:"carExit",label:"AKSI: Keluar Mobil"};return}
- const consider=(d,obj)=>{if(d<best){best=d;nearestInteract=obj}};
+ const p=G.p;let best=1e9;
+ if(G.car){nearestInteract={kind:"carExit",label:"Keluar Mobil"};return}
+ const fx=Math.sin(camYaw),fz=Math.cos(camYaw);
+ const consider=(d,obj)=>{ // skor: jarak + sudut dari tengah layar
+  if(d>3.4)return;
+  const dx=obj._x-p.x,dz=obj._z-p.z,dd=Math.max(.01,Math.hypot(dx,dz));
+  const dot=(dx*fx+dz*fz)/dd;
+  if(dd>1.15&&dot<.32)return; // harus di depan pandangan
+  const score=dd+(1-dot)*2.2;
+  if(score<best){best=score;nearestInteract=obj;}};
  for(const ch of nearbyChunks(p.x,p.z)){
   for(const c of ch.containers){
    if(G.looted[c.id]===true)continue;
-   consider(Math.hypot(c.x-p.x,c.z-p.z),{kind:"search",c,label:"AKSI: Geledah "+c.name});}
+   consider(Math.hypot(c.x-p.x,c.z-p.z),{kind:"search",c,_x:c.x,_z:c.z,label:"Geledah "+c.name});}
   for(const bd of ch.beds)
-   consider(Math.hypot(bd.x-p.x,bd.z-p.z),{kind:"bed",label:"AKSI: Tidur di Kasur"});
+   consider(Math.hypot(bd.x-p.x,bd.z-p.z),{kind:"bed",_x:bd.x,_z:bd.z,label:"Tidur di Kasur"});
   for(const car of ch.cars)
-   consider(Math.hypot(car.x-p.x,car.z-p.z)-1,{kind:"car",car,
-    label:"AKSI: Masuk Mobil (bensin "+Math.round(car.fuel)+"%)"});
+   consider(Math.hypot(car.x-p.x,car.z-p.z)-1,{kind:"car",car,_x:car.x,_z:car.z,
+    label:"Masuk Mobil · bensin "+Math.round(car.fuel)+"%"});
  }
  for(const c of dynamicContainers)
-  consider(Math.hypot(c.x-p.x,c.z-p.z),{kind:"search",c,label:"AKSI: Geledah "+c.name});
+  consider(Math.hypot(c.x-p.x,c.z-p.z),{kind:"search",c,_x:c.x,_z:c.z,label:"Geledah "+c.name});
  for(const pl of G.placed){
   if(pl.type==="crate")consider(Math.hypot(pl.x-p.x,pl.z-p.z),
-   {kind:"crate",pl,label:"AKSI: Buka Peti Penyimpanan"});
+   {kind:"crate",pl,_x:pl.x,_z:pl.z,label:"Buka Peti Penyimpanan"});
   if(pl.type==="campfire")consider(Math.hypot(pl.x-p.x,pl.z-p.z),
-   {kind:"fire",pl,label:"AKSI: Istirahat di Api Unggun"});
+   {kind:"fire",pl,_x:pl.x,_z:pl.z,label:"Istirahat di Api Unggun"});
  }
  const pr=$("prompt");
- if(nearestInteract&&!G.search){pr.textContent=nearestInteract.label;pr.classList.remove("hidden")}
+ if(nearestInteract&&!G.search){$("promptTxt").textContent=nearestInteract.label;pr.classList.remove("hidden");}
  else pr.classList.add("hidden");
 }
 function interact(){
@@ -723,17 +1005,22 @@ function interact(){
   $("searchLbl").textContent=it.kind==="crate"?"MEMBUKA PETI...":"MENGELEDAH...";
   $("searchWrap").classList.remove("hidden");
  }else if(it.kind==="bed"){
-  const hrs=G.p.tired>55?8:5;
-  advanceTime(hrs);G.p.tired=Math.max(0,G.p.tired-hrs*13);
-  G.p.hp=clamp(G.p.hp+hrs*2.2,0,100);G.p.food=clamp(G.p.food-hrs*1.6,0,100);
-  G.p.water=clamp(G.p.water-hrs*2,0,100);
-  toast("Kamu tidur "+hrs+" jam. Badan terasa lebih enak.");saveGame();
+  /* tidur memajukan waktu sampai pagi 06:30 (jam game berjalan lambat) */
+  if(G.time>6.5&&G.time<17&&G.p.tired<55){
+   toast("Belum ngantuk. Tidur paling enak menjelang malam.");return;}
+  let hrs=(30.5-G.time)%24;if(hrs<3)hrs+=24;
+  advanceTime(hrs);
+  G.p.tired=Math.max(0,G.p.tired-Math.min(hrs,10)*13);
+  G.p.hp=clamp(G.p.hp+Math.min(hrs,10)*2.2,0,100);
+  G.p.food=clamp(G.p.food-Math.min(hrs,10)*1.6,0,100);
+  G.p.water=clamp(G.p.water-Math.min(hrs,10)*2,0,100);
+  toast("Kamu tidur sampai pagi (06:30). Badan terasa lebih enak.");saveGame();
  }else if(it.kind==="fire"){
   advanceTime(.7);G.p.pain=Math.max(0,G.p.pain-25);G.p.tired=Math.max(0,G.p.tired-8);
   toast("Hangat di dekat api. Nyeri berkurang.");
  }else if(it.kind==="car"){
   if(it.car.fuel<=0){toast("Bensin habis. Cari jerigen bensin.");return}
-  G.car=it.car;playSound("car");toast("Di dalam mobil. Joystick/WASD: gas & setir. AKSI: keluar.");
+  G.car=it.car;camYaw=it.car.ry;camPitch=-.04;playSound("car");updateViewModel();toast("Di kursi pengemudi. Joystick/WASD: gas & setir. AKSI: keluar.");
  }else if(it.kind==="carExit")exitCar();
 }
 function exitCar(){
@@ -741,7 +1028,7 @@ function exitCar(){
  G.cars[car.id]={x:car.x,z:car.z,ry:car.ry,fuel:car.fuel,hp:car.hp};
  G.p.x=car.x+Math.cos(car.ry)*1.8;G.p.z=car.z-Math.sin(car.ry)*1.8;
  [G.p.x,G.p.z]=collide(G.p.x,G.p.z,.45);
- car.speed=0;G.car=null;saveGame();
+ car.speed=0;G.car=null;camYaw=G.p.yaw;updateViewModel();saveGame();
 }
 function finishSearch(){
  const it=G.search.target;G.search=null;$("searchWrap").classList.add("hidden");
@@ -781,8 +1068,10 @@ function attack(){
    if(ang<.14&&d<bestD&&!losBlocked(p.x,p.z,z.x,z.z)){best=z;bestD=d;}}
   const end=best?bestD:w.range;
   const pos=tracer.geometry.attributes.position;
-  pos.setXYZ(0,p.x+fx*.5,1.45,p.z+fz*.5);
-  pos.setXYZ(1,p.x+fx*end,1.3,p.z+fz*end);pos.needsUpdate=true;
+  const eyeY=p.crouch?1.15:1.62;
+  pos.setXYZ(0,p.x+fx*.5,eyeY-.12,p.z+fz*.5);
+  pos.setXYZ(1,p.x+fx*end*Math.cos(camPitch),eyeY+Math.sin(camPitch)*end,p.z+fz*end*Math.cos(camPitch));
+  pos.needsUpdate=true;
   tracerMat.opacity=.95;tracerT=.07;
   flash.intensity=Math.max(flash.intensity,26);
   if(best)damageZombie(best,w.dmg,p.x,p.z);
@@ -806,7 +1095,7 @@ function attack(){
 
 /* ---------------- CUACA / LANGIT ---------------- */
 const rainGeo=new THREE.BufferGeometry();
-{const N=700,pos=new Float32Array(N*3);
+{const N=340,pos=new Float32Array(N*3);
  for(let i=0;i<N;i++){pos[i*3]=(Math.random()-.5)*70;pos[i*3+1]=Math.random()*26;pos[i*3+2]=(Math.random()-.5)*70;}
  rainGeo.setAttribute("position",new THREE.BufferAttribute(pos,3));}
 const rainPts=new THREE.Points(rainGeo,new THREE.PointsMaterial(
@@ -839,7 +1128,7 @@ function updateSky(dt){
  sun.color.set(t<8||t>17.5?0xffb37a:0xffe3b3);
  moon.position.set(px-50,70,pz-40);moon.target.position.set(px,0,pz);
  moon.intensity=(t<5.5||t>19.5)?.32:0;
- const viewD=(settings.quality==="sedang"?245:175)*(1-G.rain*.35);
+ const viewD=(settings.quality==="sedang"?195:128)*(1-G.rain*.35);
  scene.fog.color.copy(skyUni.bot.value);
  scene.fog.near=viewD*.42;scene.fog.far=viewD;
  scene.background.copy(skyUni.bot.value);
@@ -862,47 +1151,56 @@ function updateSky(dt){
   if(p.battery<=0){p.light=false;$("tbLight").classList.remove("on");toast("Baterai senter habis.");}}
  const flick=p.light&&p.battery<12?(Math.random()<.25?.4:1):1;
  flash.intensity=lerp(flash.intensity,p.light?30*flick:0,dt*14);
- flash.position.set(p.x,1.7,p.z);
- flash.target.position.set(p.x+Math.sin(p.yaw)*16,.6,p.z+Math.cos(p.yaw)*16);
- // api unggun: cahaya terdekat
- const fires=G.placed.filter(x=>x.type==="campfire")
-  .sort((u,v)=>dist2(u.x,u.z,px,pz)-dist2(v.x,v.z,px,pz));
- fireLights.forEach((L,i)=>{const f=fires[i];
-  if(f&&dist2(f.x,f.z,px,pz)<900){L.position.set(f.x,1,f.z);
-   L.intensity=13+Math.sin(performance.now()*.012+i*2)*3.4;}
-  else L.intensity=0;});
- if(placedGroup)placedGroup.traverse(o=>{if(o.name==="flame"){
-  const s=1+Math.sin(performance.now()*.014+o.position.x)*.16;
-  o.scale.set(s,1+Math.cos(performance.now()*.017)*.2,s);}});
+ const eyeY2=p.crouch?1.15:1.62;
+ flash.position.set(p.x,eyeY2,p.z);
+ flash.target.position.set(p.x+Math.sin(camYaw)*Math.cos(camPitch)*16,
+  eyeY2+Math.sin(camPitch)*16,p.z+Math.cos(camYaw)*Math.cos(camPitch)*16);
+ // api unggun: cahaya terdekat (daftar disegarkan berkala)
+ fireT-=dt;
+ if(fireT<=0){fireT=.6;
+  nearFires=G.placed.filter(x=>x.type==="campfire"&&dist2(x.x,x.z,px,pz)<900)
+   .sort((u,v)=>dist2(u.x,u.z,px,pz)-dist2(v.x,v.z,px,pz)).slice(0,4);}
+ const nowMs=performance.now();
+ for(let i=0;i<fireLights.length;i++){const L=fireLights[i],f=nearFires[i];
+  if(f){L.position.set(f.x,1,f.z);
+   L.intensity=13+Math.sin(nowMs*.012+i*2)*3.4;}
+  else L.intensity=0;}
+ for(const o of flameMeshes){
+  const sc=1+Math.sin(nowMs*.014+o.position.x)*.16;
+  o.scale.set(sc,1+Math.cos(nowMs*.017)*.2,sc);}
 }
 
 /* ---------------- UPDATE PEMAIN ---------------- */
-let walkPhase=0,spawnT=0;
+let walkPhase=0,spawnT=0,bobT=0,eyeH=1.62;
 function updatePlayer(dt){
  const p=G.p;
  let ix=input.ix,iz=input.iz;
  if(input.keys.KeyA)ix-=1;if(input.keys.KeyD)ix+=1;
  if(input.keys.KeyW)iz+=1;if(input.keys.KeyS)iz-=1;
+ /* panah keyboard ikut menoleh */
+ if(input.keys.ArrowLeft)camYaw+=dt*2.2;
+ if(input.keys.ArrowRight)camYaw-=dt*2.2;
+ if(input.keys.ArrowUp)camPitch=clamp(camPitch+dt*1.6,-1.25,1.25);
+ if(input.keys.ArrowDown)camPitch=clamp(camPitch-dt*1.6,-1.25,1.25);
  const mag=Math.hypot(ix,iz);
- if(mag>1){ix/=mag;iz/=mag}
+ if(mag>1){ix/=mag;iz/=mag;}
  const sprint=(p.run||input.keys.ShiftLeft||input.keys.ShiftRight)&&!p.crouch&&p.stam>2&&mag>.1;
- if(G.car){updateCar(dt,ix,iz);return}
+ if(G.car){updateCar(dt,ix,iz);return;}
  let speed=p.crouch?1.7:sprint?6.4:3.6;
  if(p.hp<30||p.pain>65)speed*=.78;
- if(invWeight()>G.cap*.92)speed*=.8;
- const fx=-Math.sin(camYaw),fz=-Math.cos(camYaw);
- const rx=Math.cos(camYaw),rz=-Math.sin(camYaw);
+ if(cachedWeight>G.cap*.92)speed*=.8;
+ /* gerak relatif arah kamera first-person */
+ const fx=Math.sin(camYaw),fz=Math.cos(camYaw);
+ const rx=-Math.cos(camYaw),rz=Math.sin(camYaw);
  const mx=(fx*iz+rx*ix),mz=(fz*iz+rz*ix);
- const moving=mag>.12;
+ const moving=mag>.1;
+ p.yaw=camYaw;
  if(moving){
-  const targetYaw=Math.atan2(mx,mz);
-  let dy=targetYaw-p.yaw;
-  while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
-  p.yaw+=dy*Math.min(1,dt*11);
   p.x=clamp(p.x+mx*speed*dt,-WORLD,WORLD);
   p.z=clamp(p.z+mz*speed*dt,-WORLD,WORLD);
-  [p.x,p.z]=collide(p.x,p.z,.45);
+  const cc=collide(p.x,p.z,.42);p.x=cc[0];p.z=cc[1];
   walkPhase+=dt*(sprint?11.5:p.crouch?6:8.2);
+  bobT+=dt*(sprint?11.5:p.crouch?6:8.2);
   p.stepT-=dt*(sprint?1.7:1);
   if(p.stepT<=0){p.stepT=.42;playSound("step");
    if(sprint)makeNoise(p.x,p.z,17);else if(!p.crouch)makeNoise(p.x,p.z,6);}
@@ -913,27 +1211,18 @@ function updatePlayer(dt){
  p.swing=Math.max(0,p.swing-dt*3.2);
  p.atkCd=Math.max(0,p.atkCd-dt);
  if((input.attackHeld||window.__padAttack)&&p.atkCd<=0)attack();
- playerModel.g.position.set(p.x,0,p.z);
- playerModel.g.rotation.y=p.yaw;
- playerModel.g.visible=true;
- animateHumanoid(playerModel,walkPhase,moving?1:0,p.crouch,p.swing,false);
- // kamera orbit + collision sederhana (mendekat bila terhalang)
- const wantDist=p.crouch?6:7.5;
- camDist=lerp(camDist,wantDist,dt*4);
- let d=camDist;
- const cxp=p.x+Math.sin(camYaw)*Math.cos(camPitch)*d;
- const czp=p.z+Math.cos(camYaw)*Math.cos(camPitch)*d;
- const cyp=1.7+Math.sin(camPitch)*d;
- // bila kamera di dalam collider bangunan, tarik mendekat
- for(let s=1;s>=.25;s-=.15){
-  const tx=p.x+(cxp-p.x)*s,tz=p.z+(czp-p.z)*s;let blocked=false;
-  for(const ch of nearbyChunks(tx,tz))for(const c of ch.colliders)
-   if(tx>c.x1&&tx<c.x2&&tz>c.z1&&tz<c.z2){blocked=true;break}
-  if(!blocked){d=camDist*s;break}
- }
- camera.position.set(p.x+Math.sin(camYaw)*Math.cos(camPitch)*d,
-  Math.max(.6,1.7+Math.sin(camPitch)*d),p.z+Math.cos(camYaw)*Math.cos(camPitch)*d);
- camera.lookAt(p.x,1.55,p.z);
+ playerModel.g.visible=false;
+ /* kamera di kepala; jongkok menurunkan, head-bob sangat halus */
+ const targetEye=p.crouch?1.12:1.62;
+ eyeH+=(targetEye-eyeH)*Math.min(1,dt*10);
+ const bob=(settings.bob&&moving)?Math.sin(bobT*2)*(sprint?.045:.028):0;
+ const sway=(settings.bob&&moving)?Math.cos(bobT)*.012:0;
+ camera.position.set(p.x+rx*sway,eyeH+bob,p.z+rz*sway);
+ camera.rotation.set(camPitch,camYaw+Math.PI,0);
+ /* viewmodel senjata: ayun saat serang, goyang halus saat jalan */
+ const sw=p.swing>0?Math.sin((1-p.swing)*Math.PI):0;
+ viewModel.rotation.set(-sw*1.15,sw*.35,sw*.5);
+ viewModel.position.set(.34+sway*1.4,-.36+bob*.55-sw*.06,-.72-sw*.14);
 }
 function updateCar(dt,ix,iz){
  const car=G.car,p=G.p;
@@ -961,10 +1250,16 @@ function updateCar(dt,ix,iz){
   if(dist2(z.x,z.z,car.x,car.z)<5.3){
    if(Math.abs(car.speed)>4){damageZombie(z,85,car.x,car.z);car.speed*=.72;car.hp-=4;}
    else{z.state="chase";z.tx=car.x;z.tz=car.z;}}}
- const d=11.5;
- camera.position.set(p.x+Math.sin(camYaw)*Math.cos(camPitch)*d,
-  2.2+Math.sin(camPitch)*d,p.z+Math.cos(camYaw)*Math.cos(camPitch)*d);
- camera.lookAt(p.x,1.3,p.z);
+ /* pandangan pengemudi: di kursi kiri, dasbor+setir terlihat, kap di depan */
+ let dyaw=car.ry-camYaw;
+ while(dyaw>Math.PI)dyaw-=Math.PI*2;while(dyaw<-Math.PI)dyaw+=Math.PI*2;
+ camYaw+=dyaw*Math.min(1,dt*2.2); // pandangan kembali ke depan perlahan
+ camPitch+=( -.04-camPitch)*Math.min(1,dt*2.2);
+ const rX=-Math.cos(car.ry),rZ=Math.sin(car.ry);
+ camera.position.set(car.x+rX*-.38+Math.sin(car.ry)*-.1,1.28,
+  car.z+rZ*-.38+Math.cos(car.ry)*-.1);
+ camera.rotation.set(camPitch,camYaw+Math.PI,0);
+ updateViewModel();
  p.atkCd=Math.max(0,p.atkCd-dt);
 }
 function updateZombies(dt){
@@ -983,9 +1278,10 @@ function updateZombies(dt){
     const i=dynamicContainers.findIndex(c=>c.corpse===z);
     if(i>=0)dynamicContainers.splice(i,1);}
    continue;}
-  if(d>135){z.active=false;z.m.g.visible=false;continue}
-  // persepsi
-  if(z.state!=="chase"){
+  if(d>105){z.active=false;z.m.g.visible=false;continue}
+  // persepsi (bertahap: LOS mahal tidak dihitung tiap frame utk semua)
+  z.percT-=dt;
+  if(z.state!=="chase"&&z.percT<=0){z.percT=.28+(z.idx%5)*.05;
    let sight=night?(p.light?36:17):27;
    if(p.crouch)sight*=.55;
    if(d<sight){
@@ -994,7 +1290,7 @@ function updateZombies(dt){
     if((Math.abs(dy)<1.15||d<5.5)&&!losBlocked(z.x,z.z,p.x,p.z)){
      z.state="chase";z.tx=p.x;z.tz=p.z;playSound("groan");}}
   }else{z.tx=p.x;z.tz=p.z;
-   if(d>72)z.state="wander";}
+   if(d>64)z.state="wander";}
   let tx,tz,spd;
   if(z.state==="chase"){tx=z.tx;tz=z.tz;spd=z.speed*(night?1.85:1.62);}
   else{spd=z.speed*.55;
@@ -1032,13 +1328,19 @@ function hurtPlayer(dmg){
  if(p.hp<=0)die();
 }
 function updateSurvival(dt){
- const p=G.p,h=dt/60; // 1 jam game = 60 detik nyata
- advanceTime(h);
- p.food=clamp(p.food-h*2.3,0,100);
- p.water=clamp(p.water-h*3.1,0,100);
- p.tired=clamp(p.tired+h*3.4,0,100);
+ const p=G.p;
+ /* LAJU WAKTU: 1 menit game = 2 detik nyata, 1 jam game = 2 menit
+    nyata, sehari penuh game = 48 menit nyata. Matahari/bulan/
+    siang-malam mengikuti jam ini lewat updateSky. */
+ advanceTime(dt/120);
+ /* Decay survival dihitung dari waktu BERMAIN nyata (per menit nyata),
+    bukan jam game, supaya lapar/haus/lelah tetap terasa. */
+ const m=dt/60;
+ p.food=clamp(p.food-m*1.25,0,100);
+ p.water=clamp(p.water-m*1.7,0,100);
+ p.tired=clamp(p.tired+m*1.9,0,100);
  if(p.bleed>0)p.hp-=dt*.55;
- if(p.infect>0){p.infect=clamp(p.infect+h*2.4,0,100);
+ if(p.infect>0){p.infect=clamp(p.infect+m*1.2,0,100);
   if(p.infect>55)p.hp-=dt*.3;}
  p.pain=Math.max(0,p.pain-dt*.35);
  if(p.food>25&&p.water>25&&p.bleed<=0&&p.infect<40)
@@ -1072,19 +1374,62 @@ function checkObjective(){
  if(G.objective===2&&Math.hypot(G.p.x-32,G.p.z-32)>70)G.objective=3;
  if(G.objective===3&&G.placed.length>=1)G.objective=4;
  const el=$("objective"),txt=OBJECTIVES[G.objective];
- if(txt){el.textContent="Tujuan: "+txt;el.classList.remove("hidden")}
+ if(txt){$("objectiveTxt").textContent=txt;el.classList.remove("hidden")}
  else el.classList.add("hidden");
 }
 
+/* ikon garis SVG per item */
+const ICON_PATHS={
+ food:'<path d="M7 8h10v12H7zM7 12h10M10 8V5h4v3"/>',
+ drink:'<path d="M10 3h4v4l1.5 3v11h-7V10L10 7zM8.5 14h7"/>',
+ med:'<path d="M12 4v16M4 12h16"/><rect x="4" y="4" width="16" height="16" rx="3"/>',
+ cloth:'<path d="M4 7l5-3 3 3 3-3 5 3-2 4h-3v10H9V11H6z"/>',
+ wood:'<path d="M4 17l11-11 3 3L7 20H4zM13 8l3 3"/>',
+ tool:'<path d="M14 5l5 5M11 8l5 5-7.5 7.5a2.1 2.1 0 0 1-3-3z"/><path d="M13 4l7 7-3 1-5-5z"/>',
+ bat:'<path d="M5 19L15 6c1.6-2 5-.6 4.4 1.8C19 10.6 8.5 18 6.5 19.5zM5 19l-1.5 1.5"/>',
+ axe:'<path d="M6 21L16 7M13 4c4-1 7 1 8 5-3 1-6 0-8-2z"/>',
+ knife:'<path d="M4 20l7-7M11 13c4-1 8-5 9-10-5 1-9 5-10 10zM4 16l4 4"/>',
+ gun:'<path d="M3 9h14l1 4h-6l-1.5 7H6L7.5 13H3zM17 9l4 1-1 3h-3"/>',
+ ammo:'<path d="M9 21V10l3-6 3 6v11zM9 14h6"/>',
+ battery:'<rect x="3" y="8" width="15" height="9" rx="2"/><path d="M21 11v3M11 10l-2 3h3l-2 3"/>',
+ light:'<path d="M9 3h6l1 5H8zM9 8h6v13H9zM12 12v3"/>',
+ bag:'<path d="M6 8a6 6 0 0 1 12 0v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2M9 14h6v4H9z"/>',
+ fuel:'<path d="M6 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M4 21h14M16 9l3 3v6a2 2 0 0 0 4 0V9l-3-4M9 7h4v4H9z"/>',
+ fire:'<path d="M12 3s5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-5 .5 1.5 1.5 2.5 3 3-.5-3 0-6 0-8z"/>',
+ crate:'<path d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9"/>',
+ wall:'<path d="M4 5h16M4 12h16M4 19h16M9 5v7M15 12v7M9 12v7"/>',
+ item:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'};
+function itemIcon(id){
+ let k="item";const d=ITEMS[id];
+ if(d&&d.weapon)k=id==="pistol"?"gun":id==="kapak"?"axe":id==="pisau"?"knife":id==="bat"?"bat":"tool";
+ else if(id==="peluru")k="ammo";
+ else if(id==="baterai")k="battery";
+ else if(id==="senter")k="light";
+ else if(id==="ransel")k="bag";
+ else if(id==="bensin")k="fuel";
+ else if(id==="kain")k="cloth";
+ else if(id==="kayu"||id==="papan")k="wood";
+ else if(id==="paku"||id==="palu")k="tool";
+ else if(d&&d.use==="food")k="food";
+ else if(d&&(d.use==="water"||d.use==="coffee"))k="drink";
+ else if(d&&(d.use==="bandage"||d.use==="pain"||d.use==="antibio"))k="med";
+ return '<svg class="ic" viewBox="0 0 24 24">'+ICON_PATHS[k]+'</svg>';
+}
 /* ---------------- HUD / PETA ---------------- */
-let hudT=0;
+let hudT=0,miniT=0;
 function updateHud(dt){
- hudT-=dt;if(hudT>0)return;hudT=.18;
+ hudT-=dt;miniT-=dt;
+ if(miniT<=0){miniT=.45;drawMinimap();}
+ if(hudT>0)return;hudT=.22;
  const p=G.p;
- const set=(id,v)=>$(id).firstElementChild.style.width=clamp(v,0,100)+"%";
+ const set=(id,v)=>{const el=$(id);el.querySelector("i").style.width=clamp(v,0,100)+"%";
+  el.classList.toggle("low",v<24);};
  set("barHp",p.hp);set("barFood",p.food);set("barWater",p.water);set("barStam",p.stam);
- const hh=Math.floor(G.time),mm=Math.floor((G.time-hh)*60);
- $("clockT").textContent=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0");
+ invWeight();
+ const hh=Math.floor(G.time),mm=Math.floor((G.time-hh)*60),
+  ss=Math.floor(((G.time-hh)*60-mm)*60);
+ $("clockT").textContent=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+
+  ":"+String(ss).padStart(2,"0");
  $("clockD").textContent="HARI "+G.day+(G.rain>.3?" · HUJAN":"");
  const st=[];
  if(p.bleed>0)st.push("BERDARAH");
@@ -1099,57 +1444,141 @@ function updateHud(dt){
  const dirs="U · · · TL · · · T · · · TG · · · S · · · BD · · · B · · · BL · · · ";
  const strip=$("compassStrip");
  if(!strip.textContent)strip.textContent=dirs+dirs+dirs;
- const heading=((Math.atan2(-Math.sin(camYaw),-Math.cos(camYaw))*180/Math.PI)+360)%360;
- strip.style.left=(110-heading*1.55-620)+"px";
- drawMinimap();
+ const heading=((Math.atan2(Math.sin(camYaw),-Math.cos(camYaw))*180/Math.PI)+360)%360;
+ strip.style.transform="translateX("+(115-heading*1.55-620)+"px)";
 }
+/* gaya peta jalan: latar olive gelap, jalan terang, blok lembut */
+const MAP_COL={commercial:"#d8c9a0",forest:"#33522f",park:"#40663c",parking:"#5c625f",
+ houses:"#77815f",spawn:"#8a927f"};
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);
+ c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
 function drawMinimap(){
- const cv=$("minimap"),c=cv.getContext("2d"),S=cv.width,scale=S/260;
- c.fillStyle="#20291e";c.fillRect(0,0,S,S);
- const px=G.p.x,pz=G.p.z;
- const cbx=Math.floor(px/BLOCK),cbz=Math.floor(pz/BLOCK);
- for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++){
+ const cv=$("minimap"),c=cv.getContext("2d"),S=cv.width,scale=S/250;
+ c.fillStyle="#26301f";c.fillRect(0,0,S,S);
+ const px=G.p.x,pz=G.p.z,cbx=Math.floor(px/BLOCK),cbz=Math.floor(pz/BLOCK);
+ const X=x=>S/2+(x-px)*scale,Y=z=>S/2+(z-pz)*scale;
+ /* blok bangunan lembut */
+ for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++){
   const info=blockInfo(cbx+dx,cbz+dz);
-  const sx=S/2+(info.cx-px)*scale,sy=S/2+(info.cz-pz)*scale;
-  c.fillStyle=info.type==="commercial"?"#c8b98a":info.type==="forest"?"#2e4a2c":
-   info.type==="park"?"#3d6038":info.type==="parking"?"#565c60":"#8a927f";
-  const w=info.type==="commercial"?16:10;
-  c.fillRect(sx-w/2,sy-w/2,w,w);}
- c.strokeStyle="#3c4045";c.lineWidth=5;
- for(let i=-3;i<=3;i++){
-  const rx=S/2+((cbx+i)*BLOCK-px)*scale,rz=S/2+((cbz+i)*BLOCK-pz)*scale;
-  c.beginPath();c.moveTo(rx,0);c.lineTo(rx,S);c.stroke();
-  c.beginPath();c.moveTo(0,rz);c.lineTo(S,rz);c.stroke();}
- c.fillStyle="#c33b2e";
+  c.fillStyle=MAP_COL[info.type]||"#77815f";
+  const w=(info.type==="commercial"?40:info.type==="forest"||info.type==="park"?52:34)*scale;
+  rr(c,X(info.cx)-w/2,Y(info.cz)-w/2,w,w,7);c.fill();
+  if(info.type==="forest"||info.type==="park"){c.fillStyle="rgba(24,44,24,.55)";
+   for(let i=0;i<5;i++){const a=hash(cbx+dx,cbz+dz,i)*6.28;
+    c.beginPath();c.arc(X(info.cx)+Math.cos(a)*w*.3,Y(info.cz)+Math.sin(a)*w*.3,4.5,0,7);c.fill();}}
+ }
+ /* jalan terang di atas blok */
+ c.strokeStyle="#e8e2d4";c.lineCap="round";
+ for(let i=-2;i<=3;i++){
+  c.lineWidth=ROAD*scale;c.globalAlpha=.92;
+  c.beginPath();c.moveTo(X((cbx+i)*BLOCK),0);c.lineTo(X((cbx+i)*BLOCK),S);c.stroke();
+  c.beginPath();c.moveTo(0,Y((cbz+i)*BLOCK));c.lineTo(S,Y((cbz+i)*BLOCK));c.stroke();
+  c.globalAlpha=.5;c.strokeStyle="#b8a888";c.lineWidth=1.6;c.setLineDash([7,7]);
+  c.beginPath();c.moveTo(X((cbx+i)*BLOCK),0);c.lineTo(X((cbx+i)*BLOCK),S);c.stroke();
+  c.beginPath();c.moveTo(0,Y((cbz+i)*BLOCK));c.lineTo(S,Y((cbz+i)*BLOCK));c.stroke();
+  c.setLineDash([]);c.strokeStyle="#e8e2d4";
+ }
+ c.globalAlpha=1;
+ c.fillStyle="#d95d43";
  for(const z of zombies){if(!z.active||z.dead)continue;
-  const sx=S/2+(z.x-px)*scale,sy=S/2+(z.z-pz)*scale;
-  if(sx>0&&sx<S&&sy>0&&sy<S){c.beginPath();c.arc(sx,sy,3.4,0,7);c.fill();}}
- // pemain: panah arah hadap
- c.save();c.translate(S/2,S/2);c.rotate(Math.atan2(Math.sin(G.p.yaw),-Math.cos(G.p.yaw))+Math.PI);
- c.fillStyle="#fff";c.beginPath();c.moveTo(0,-8);c.lineTo(5.5,6);c.lineTo(-5.5,6);c.closePath();c.fill();
- c.restore();
+  const sx=X(z.x),sy=Y(z.z);
+  if(sx>4&&sx<S-4&&sy>4&&sy<S-4){c.beginPath();c.arc(sx,sy,4,0,7);c.fill();}}
+ /* pemain: panah berarah pandangan */
+ c.save();c.translate(S/2,S/2);
+ c.rotate(Math.atan2(Math.sin(camYaw),-Math.cos(camYaw)));
+ c.fillStyle="#fff";c.strokeStyle="rgba(13,16,13,.8)";c.lineWidth=2;
+ c.beginPath();c.moveTo(0,-11);c.lineTo(7,8);c.lineTo(0,4);c.lineTo(-7,8);c.closePath();
+ c.fill();c.stroke();c.restore();
 }
+/* peta kota: bisa geser + zoom, label hanya yang penting & tidak tumpang tindih */
+const mapView={x:0,z:0,scale:0};
 function drawBigMap(){
  const cv=$("bigmap"),c=cv.getContext("2d"),W=cv.width,H=cv.height;
- c.fillStyle="#182114";c.fillRect(0,0,W,H);
- const scale=Math.min(W,H)/(WORLD*2.15);
- const X=x=>W/2+x*scale,Y=z=>H/2+z*scale;
- for(let bx=-13;bx<=12;bx++)for(let bz=-13;bz<=12;bz++){
+ if(!mapView.scale){mapView.x=G.p.x;mapView.z=G.p.z;
+  mapView.scale=Math.min(W,H)/560;}
+ const scale=mapView.scale;
+ const X=x=>W/2+(x-mapView.x)*scale,Y=z=>H/2+(z-mapView.z)*scale;
+ c.fillStyle="#222c1e";c.fillRect(0,0,W,H);
+ const bx0=Math.floor((mapView.x-W/2/scale)/BLOCK)-1,bx1=Math.floor((mapView.x+W/2/scale)/BLOCK)+1;
+ const bz0=Math.floor((mapView.z-H/2/scale)/BLOCK)-1,bz1=Math.floor((mapView.z+H/2/scale)/BLOCK)+1;
+ const labels=[];
+ for(let bx=bx0;bx<=bx1;bx++)for(let bz=bz0;bz<=bz1;bz++){
+  if(Math.abs(bx)>14||Math.abs(bz)>14)continue;
   const info=blockInfo(bx,bz);
-  c.fillStyle=info.type==="commercial"?"#a89468":info.type==="forest"?"#243d24":
-   info.type==="park"?"#33522f":info.type==="parking"?"#4a4f52":"#6e7a63";
-  c.fillRect(X(info.cx-26),Y(info.cz-26),52*scale,52*scale);
-  if(info.type==="commercial"&&info.com){
-   c.fillStyle="#f2ecdc";c.font="700 10px Arial";c.textAlign="center";
-   c.fillText(info.com.n,X(info.cx),Y(info.cz)+3);}}
- c.strokeStyle="#2c3034";c.lineWidth=3;
- for(let i=-12;i<=13;i++){c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();
+  c.fillStyle=MAP_COL[info.type]||"#77815f";
+  const w=(info.type==="commercial"?42:info.type==="forest"||info.type==="park"?54:36)*scale;
+  rr(c,X(info.cx)-w/2,Y(info.cz)-w/2,w,w,Math.min(9,w*.22));c.fill();
+  if(info.type==="forest"||info.type==="park"){c.fillStyle="rgba(24,44,24,.5)";
+   for(let i=0;i<6;i++){const a=hash(bx,bz,i)*6.28,r2=w*(.14+hash(bx,bz,i+9)*.3);
+    c.beginPath();c.arc(X(info.cx)+Math.cos(a)*r2,Y(info.cz)+Math.sin(a)*r2,Math.max(2.4,w*.07),0,7);c.fill();}}
+  if(info.type==="commercial"&&info.com)
+   labels.push({x:X(info.cx),y:Y(info.cz),n:info.com.n,
+    pri:["polisi","klinik","supermarket","pom"].includes(info.com.t)?0:1,
+    d:Math.hypot(info.cx-mapView.x,info.cz-mapView.z)});
+ }
+ /* jalan */
+ c.strokeStyle="#e8e2d4";c.lineCap="round";
+ for(let i=bx0;i<=bx1+1;i++){c.lineWidth=Math.max(2.4,ROAD*scale);c.globalAlpha=.94;
+  c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();}
+ for(let i=bz0;i<=bz1+1;i++){c.lineWidth=Math.max(2.4,ROAD*scale);
   c.beginPath();c.moveTo(0,Y(i*BLOCK));c.lineTo(W,Y(i*BLOCK));c.stroke();}
- c.fillStyle="#fff";c.beginPath();c.arc(X(G.p.x),Y(G.p.z),6,0,7);c.fill();
- c.strokeStyle="#c33b2e";c.lineWidth=3;c.beginPath();c.arc(X(G.p.x),Y(G.p.z),11,0,7);c.stroke();
- c.fillStyle="#c8b98a";c.font="900 15px Arial";c.textAlign="left";
- c.fillText("U",16,24);
+ c.globalAlpha=.45;c.strokeStyle="#a89468";c.lineWidth=1.4;c.setLineDash([9,9]);
+ for(let i=bx0;i<=bx1+1;i++){c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();}
+ for(let i=bz0;i<=bz1+1;i++){c.beginPath();c.moveTo(0,Y(i*BLOCK));c.lineTo(W,Y(i*BLOCK));c.stroke();}
+ c.setLineDash([]);c.globalAlpha=1;
+ /* nama distrik samar */
+ c.fillStyle="rgba(239,231,211,.34)";c.textAlign="center";
+ c.font="800 "+Math.max(15,26*scale*2.2)+"px Georgia";
+ const dn=[["PUSAT KOTA",0,-190],["KAWASAN CIVIC",0,-470],["INDUSTRI",470,-60],
+  ["PERUMAHAN",-330,330],["PINGGIRAN",0,640]];
+ for(const[t,x,z]of dn){const sx=X(x),sy=Y(z);
+  if(sx>-160&&sx<W+160&&sy>-30&&sy<H+30)c.fillText(t,sx,sy);}
+ /* ikon + label bangunan penting, anti tumpang tindih */
+ labels.sort((a,b)=>a.pri-b.pri||a.d-b.d);
+ const placed=[];
+ c.font="800 15px Arial";
+ for(const L of labels){
+  if(L.x<30||L.x>W-30||L.y<24||L.y>H-24)continue;
+  c.fillStyle="#8c2b20";c.beginPath();c.arc(L.x,L.y,7,0,7);c.fill();
+  c.fillStyle="#f2ecdc";c.beginPath();c.arc(L.x,L.y,3,0,7);c.fill();
+  const tw=c.measureText(L.n).width+14;
+  const box={x:L.x-tw/2,y:L.y-30,w:tw,h:19};
+  if(placed.some(b=>box.x<b.x+b.w&&box.x+box.w>b.x&&box.y<b.y+b.h&&box.y+box.h>b.y))continue;
+  placed.push(box);
+  c.fillStyle="rgba(13,17,13,.82)";rr(c,box.x,box.y,box.w,box.h,6);c.fill();
+  c.fillStyle="#f2ecdc";c.textAlign="center";c.fillText(L.n,L.x,L.y-16);
+ }
+ /* zombie dekat + pemain berarah */
+ c.fillStyle="#d95d43";
+ for(const z of zombies){if(!z.active||z.dead)continue;
+  const sx=X(z.x),sy=Y(z.z);
+  if(sx>0&&sx<W&&sy>0&&sy<H){c.beginPath();c.arc(sx,sy,4.4,0,7);c.fill();}}
+ c.save();c.translate(X(G.p.x),Y(G.p.z));
+ c.rotate(Math.atan2(Math.sin(camYaw),-Math.cos(camYaw)));
+ c.fillStyle="#fff";c.strokeStyle="#8c2b20";c.lineWidth=2.6;
+ c.beginPath();c.moveTo(0,-13);c.lineTo(8.5,9.5);c.lineTo(0,5);c.lineTo(-8.5,9.5);c.closePath();
+ c.fill();c.stroke();c.restore();
+ c.fillStyle="#f2ecdc";c.font="900 19px Georgia";c.textAlign="left";
+ c.fillText("U ↑",18,32);
 }
+(function(){ /* geser & zoom peta */
+ const cv=$("bigmap");let pid=null,lx=0,ly=0;
+ cv.addEventListener("pointerdown",e=>{pid=e.pointerId;lx=e.clientX;ly=e.clientY;
+  try{cv.setPointerCapture(pid)}catch(err){}});
+ cv.addEventListener("pointermove",e=>{
+  if(e.pointerId!==pid)return;
+  const r=cv.getBoundingClientRect(),k=cv.width/r.width/mapView.scale;
+  mapView.x-=(e.clientX-lx)*k;mapView.z-=(e.clientY-ly)*k;
+  lx=e.clientX;ly=e.clientY;
+  mapView.x=clamp(mapView.x,-WORLD,WORLD);mapView.z=clamp(mapView.z,-WORLD,WORLD);
+  drawBigMap();});
+ const end=e=>{if(e.pointerId===pid)pid=null;};
+ cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);
+ const zoom=f=>{mapView.scale=clamp(mapView.scale*f,.16,3.4);drawBigMap();};
+ $("mapIn").onclick=()=>zoom(1.35);
+ $("mapOut").onclick=()=>zoom(1/1.35);
+ $("mapCenter").onclick=()=>{mapView.x=G.p.x;mapView.z=G.p.z;drawBigMap();};
+})();
 
 /* ---------------- PANEL ---------------- */
 function togglePanel(id){
@@ -1158,7 +1587,7 @@ function togglePanel(id){
  $(id).classList.remove("hidden");
  if(id==="panelBag")renderBag();
  if(id==="panelCraft")renderCraft();
- if(id==="panelMap")drawBigMap();
+ if(id==="panelMap"){mapView.x=G.p.x;mapView.z=G.p.z;drawBigMap();}
  if(id==="panelPause")$("pauseHint").textContent=
   "Hari "+G.day+" · "+G.kills+" zombie tumbang · tersimpan otomatis.";
 }
@@ -1176,30 +1605,53 @@ function nearCrate(){
  if(!G)return null;
  return G.placed.find(pl=>pl.type==="crate"&&dist2(pl.x,pl.z,G.p.x,G.p.z)<9)||null;
 }
+let bagSel=0;
 function renderBag(){
+ updateViewModel();
  const crate=nearCrate();
  $("bagHint").textContent="Berat "+invWeight().toFixed(1)+" / "+G.cap+" kg"+
-  (crate?" · Peti penyimpanan di dekatmu: tombol SIMPAN tersedia.":"");
- const list=$("bagList");list.innerHTML="";
- if(!G.inv.length)list.innerHTML='<div class="row">Tas kosong. Geledah sesuatu.</div>';
+  (crate?" · peti di dekatmu, bisa SIMPAN":"");
+ const grid=$("bagGrid"),det=$("bagDetail");
+ grid.innerHTML="";det.innerHTML="";
+ if(!G.inv.length){
+  grid.innerHTML='<div class="emptyNote">Tas kosong.<br>Geledah dapur, lemari, atau rak toko.</div>';
+  det.innerHTML='<p>Belum ada barang. Arahkan pandangan ke container lalu tekan AKSI.</p>';
+  return;
+ }
+ bagSel=clamp(bagSel,0,G.inv.length-1);
  G.inv.forEach((it,idx)=>{
-  const def=ITEMS[it.id],row=document.createElement("div");row.className="row";
-  let extra="";
-  if(def.weapon)extra=" · kondisi "+Math.max(0,Math.round(it.dur))+"%";
-  if(G.p.weapon===it.id)extra+=" · DIPAKAI";
-  row.innerHTML=`<div class="nm">${def.n} ${it.qty>1?"x"+it.qty:""}<small>${def.d} · ${(def.w*it.qty).toFixed(1)} kg${extra}</small></div>`;
-  const mk=(label,fn)=>{const b=document.createElement("button");b.textContent=label;
-   b.onclick=()=>{fn();renderBag();updateWeaponHud();};row.appendChild(b);};
-  if(def.weapon)mk(G.p.weapon===it.id?"LEPAS":"PAKAI",()=>{
-   G.p.weapon=G.p.weapon===it.id?null:it.id;});
-  else if(def.use)mk("PAKAI",()=>useItem(idx));
-  if(crate)mk("SIMPAN",()=>{crate.items=crate.items||[];
-   crate.items.push({id:it.id,qty:it.qty});G.inv.splice(idx,1);
-   if(G.p.weapon===it.id)G.p.weapon=null;saveGame();});
-  mk("BUANG",()=>{const id=it.id;G.inv.splice(idx,1);
-   if(G.p.weapon===id)G.p.weapon=null;});
-  list.appendChild(row);
+  const def=ITEMS[it.id],slot=document.createElement("button");
+  slot.className="slot"+(idx===bagSel?" sel":"");
+  slot.innerHTML=(G.p.weapon===it.id?'<span class="eq"></span>':"")+
+   (it.qty>1?'<span class="sq">x'+it.qty+"</span>":"")+
+   itemIcon(it.id)+'<div class="sn">'+def.n+"</div>";
+  slot.addEventListener("pointerdown",e=>{e.preventDefault();
+   slot.classList.add("pressed");bagSel=idx;renderBag();});
+  grid.appendChild(slot);
  });
+ const it=G.inv[bagSel],def=ITEMS[it.id];
+ let extra="";
+ if(def.weapon)extra="Kondisi "+Math.max(0,Math.round(it.dur))+"%"+
+  (def.weapon.gun?" · peluru "+countItem("peluru"):"");
+ if(G.p.weapon===it.id)extra+=(extra?" · ":"")+"SEDANG DIPAKAI";
+ det.innerHTML='<div class="di">'+itemIcon(it.id)+"</div><h3>"+def.n+
+  (it.qty>1?" x"+it.qty:"")+"</h3><p>"+def.d+"</p>"+
+  '<div class="meta">'+(def.w*it.qty).toFixed(1)+" KG"+(extra?" · "+extra:"")+"</div>";
+ const acts=document.createElement("div");acts.className="acts";
+ const mk=(label,cls,fn)=>{const b=document.createElement("button");
+  b.textContent=label;if(cls)b.className=cls;
+  b.addEventListener("pointerdown",e=>{e.preventDefault();b.classList.add("pressed");});
+  b.onclick=()=>{fn();renderBag();updateWeaponHud();};
+  acts.appendChild(b);return b;};
+ if(def.weapon)mk(G.p.weapon===it.id?"LEPAS SENJATA":"PAKAI SENJATA","primary",()=>{
+  G.p.weapon=G.p.weapon===it.id?null:it.id;});
+ else if(def.use)mk("PAKAI","primary",()=>useItem(bagSel));
+ if(crate)mk("SIMPAN KE PETI","",()=>{crate.items=crate.items||[];
+  crate.items.push({id:it.id,qty:it.qty});G.inv.splice(bagSel,1);
+  if(G.p.weapon===it.id)G.p.weapon=null;saveGame();});
+ mk("BUANG","",()=>{const id=it.id;G.inv.splice(bagSel,1);
+  if(G.p.weapon===id)G.p.weapon=null;});
+ det.appendChild(acts);
 }
 function useItem(idx){
  const it=G.inv[idx],def=ITEMS[it.id],p=G.p;
@@ -1226,15 +1678,24 @@ function useItem(idx){
 }
 function renderCraft(){
  const list=$("craftList");list.innerHTML="";
+ const icons={perban:"med",api:"fire",barikade:"wall",peti:"crate",tongkat:"bat"};
  for(const r of RECIPES){
   const can=Object.entries(r.need).every(([id,q])=>countItem(id)>=q)&&
    (!r.build||r.id==="api"||countItem("palu")>0);
-  const row=document.createElement("div");row.className="row";
-  const need=Object.entries(r.need).map(([id,q])=>ITEMS[id].n+" "+countItem(id)+"/"+q).join(", ");
-  row.innerHTML=`<div class="nm">${r.n}<small>${r.d} · bahan: ${need}${r.build&&r.id!=="api"?" · perlu Palu":""}</small></div>`;
-  const b=document.createElement("button");b.textContent=r.build?"BANGUN":"BUAT";b.disabled=!can;
+  const card=document.createElement("div");card.className="recipe";
+  const chips=Object.entries(r.need).map(([id,q])=>
+   '<span class="chip'+(countItem(id)>=q?"":" no")+'">'+ITEMS[id].n+" "+
+   countItem(id)+"/"+q+"</span>").join("")+
+   (r.build&&r.id!=="api"?'<span class="chip'+(countItem("palu")>0?"":" no")+
+   '">Palu '+(countItem("palu")>0?"ada":"belum punya")+"</span>":"");
+  card.innerHTML='<div class="rh"><svg class="ic" viewBox="0 0 24 24">'+
+   ICON_PATHS[icons[r.id]||"item"]+"</svg><h3>"+r.n+"</h3></div><p>"+r.d+
+   '</p><div class="chips">'+chips+"</div>";
+  const b=document.createElement("button");
+  b.textContent=r.build?"BANGUN DI DEPANMU":"BUAT";b.disabled=!can;
+  b.addEventListener("pointerdown",e=>{if(!b.disabled)b.classList.add("pressed");});
   b.onclick=()=>{craft(r);renderCraft();};
-  row.appendChild(b);list.appendChild(row);
+  card.appendChild(b);list.appendChild(card);
  }
 }
 function craft(r){
@@ -1243,8 +1704,8 @@ function craft(r){
  if(r.out){for(const id in r.out)addItem(id,r.out[id]);
   toast("Berhasil membuat "+r.n+".");}
  else{
-  const p=G.p,fx=Math.sin(p.yaw),fz=Math.cos(p.yaw);
-  const pl={type:r.build,x:p.x+fx*2.1,z:p.z+fz*2.1,ry:p.yaw,hp:160,items:[]};
+  const p=G.p,fx=Math.sin(camYaw),fz=Math.cos(camYaw);
+  const pl={type:r.build,x:p.x+fx*2.1,z:p.z+fz*2.1,ry:camYaw,hp:160,items:[]};
   [pl.x,pl.z]=[clamp(pl.x,-WORLD,WORLD),clamp(pl.z,-WORLD,WORLD)];
   G.placed.push(pl);rebuildPlaced();
   toast(r.n+" terbangun di depanmu.");
@@ -1261,10 +1722,10 @@ function startGame(fromSave){
  else{G.mode="play";G.p.x=30;G.p.z=30.5;G.p.yaw=Math.PI;
   localStorage.removeItem("nt_save");}
  G.mode="play";
- camYaw=0;camPitch=.4;
+ camYaw=(G.p&&typeof G.p.yaw==="number")?G.p.yaw:Math.PI;camPitch=0;eyeH=1.62;
  for(const ch of chunks.values())scene.remove(ch.group);chunks.clear();
  updateChunks(G.p.x,G.p.z);processBuildQueue(900);
- rebuildPlaced();updateWeaponHud();checkObjective();
+ rebuildPlaced();updateWeaponHud();checkObjective();invWeight();miniT=0;hudT=0;
  $("menu").classList.add("hidden");$("death").classList.add("hidden");
  $("hud").classList.remove("hidden");closePanels();
  toast(fromSave?"Selamat datang kembali. Bertahanlah.":"Kamu terbangun di rumah ini. Tangan kosong.",3600);
@@ -1274,10 +1735,6 @@ $("btnNew").onclick=()=>{if(hasSave()&&!confirm("Mulai dunia baru? Save lama aka
 $("btnContinue").onclick=()=>startGame(true);
 $("btnSettings").onclick=()=>{$("menu").classList.add("hidden");togglePanel("panelSettings")};
 $("btnHelp").onclick=()=>{$("menu").classList.add("hidden");togglePanel("panelHelp")};
-$("btnPause").onclick=()=>togglePanel("panelPause");
-$("btnBag").onclick=()=>togglePanel("panelBag");
-$("btnCraft").onclick=()=>togglePanel("panelCraft");
-$("btnMap").onclick=()=>togglePanel("panelMap");
 $("btnPauseSettings").onclick=()=>togglePanel("panelSettings");
 $("btnSaveNow").onclick=()=>{saveGame();toast("Tersimpan.");closePanels();};
 $("btnQuitMenu").onclick=()=>{saveGame();location.reload();};
@@ -1287,15 +1744,24 @@ $("btnDeathMenu").onclick=()=>location.reload();
 function applySettings(){
  $("setQuality").value=settings.quality;$("setSens").value=settings.sens;
  $("setFps").checked=settings.fps;$("setSound").checked=settings.sound;
+ $("setBob").checked=settings.bob!==false;
  $("fps").classList.toggle("hidden",!settings.fps);
+ const sh=settings.quality==="sedang"?1024:512;
+ if(sun.shadow.mapSize.x!==sh){sun.shadow.mapSize.set(sh,sh);
+  if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
+ const ext=settings.quality==="sedang"?52:40;
+ Object.assign(sun.shadow.camera,{left:-ext,right:ext,top:ext,bottom:-ext});
+ sun.shadow.camera.updateProjectionMatrix();
+ dynPR=settings.quality==="sedang"?1.15:1;
  resize();
- if(G)updateChunks(G.p.x,G.p.z);
+ if(G&&G.mode==="play")updateChunks(G.p.x,G.p.z);
  localStorage.setItem("nt_settings",JSON.stringify(settings));
 }
 $("setQuality").onchange=e=>{settings.quality=e.target.value;applySettings()};
 $("setSens").oninput=e=>{settings.sens=+e.target.value;applySettings()};
 $("setFps").onchange=e=>{settings.fps=e.target.checked;applySettings()};
 $("setSound").onchange=e=>{settings.sound=e.target.checked;applySettings();if(settings.sound)ensureAudio()};
+$("setBob").onchange=e=>{settings.bob=e.target.checked;applySettings()};
 
 /* ---------------- GAMEPAD ---------------- */
 let padPrev=[];
@@ -1305,7 +1771,7 @@ function pollGamepad(dt){
  const dz=v=>Math.abs(v)<.16?0:v;
  if(!paused){input.ix=dz(gp.axes[0]||0);input.iz=-dz(gp.axes[1]||0);
   camYaw-=dz(gp.axes[2]||0)*dt*2.6*(settings.sens/100);
-  camPitch=clamp(camPitch+dz(gp.axes[3]||0)*dt*1.9,.06,1.25);}
+  camPitch=clamp(camPitch-dz(gp.axes[3]||0)*dt*1.9,-1.25,1.25);}
  const btn=i=>!!(gp.buttons[i]&&gp.buttons[i].pressed);
  const edge=i=>btn(i)&&!padPrev[i];
  if(edge(0)&&!paused)interact();          // A
@@ -1320,43 +1786,56 @@ function pollGamepad(dt){
 }
 
 /* ---------------- LOOP ---------------- */
-let lastT=performance.now(),fpsCount=0,fpsT=0,menuAngle=0;
+let lastT=performance.now(),fpsCount=0,fpsT=0,frameNo=0,scanT=0,chunkT=0,prT=0;
 function loop(now){
  requestAnimationFrame(loop);
- const dt=Math.min(.05,(now-lastT)/1000);lastT=now;
- if(settings.fps){fpsCount++;fpsT+=dt;
-  if(fpsT>=.5){$("fps").textContent=Math.round(fpsCount/fpsT)+" FPS";fpsCount=0;fpsT=0;}}
- processBuildQueue(G&&G.mode==="play"?5:12);
+ const dt=Math.min(.05,(now-lastT)/1000);lastT=now;frameNo++;
+ /* FPS meter + resolusi dinamis mengikuti FPS nyata */
+ fpsCount++;fpsT+=dt;prT+=dt;
+ if(fpsT>=.5){
+  const fps=fpsCount/fpsT;
+  if(settings.fps)$("fps").textContent=Math.round(fps)+" FPS";
+  if(G&&G.mode==="play"&&prT>=1.6){
+   prT=0;const[rMin,rMax]=prRange();
+   if(fps<27&&dynPR>rMin){dynPR=Math.max(rMin,dynPR-.14);resize();}
+   else if(fps>52&&dynPR<rMax){dynPR=Math.min(rMax,dynPR+.12);resize();}
+  }
+  fpsCount=0;fpsT=0;
+ }
  if(!G||G.mode==="menu"){
-  menuAngle+=dt*.045;
-  const cx=32,cz=32;
-  camera.position.set(cx+Math.sin(menuAngle)*26,11+Math.sin(menuAngle*.7)*2.5,cz+Math.cos(menuAngle)*26);
-  camera.lookAt(cx,2.2,cz);
-  playerModel.g.visible=false;
-  updateChunks(cx,cz);
-  if(G)updateSky(dt);
- }else if(!paused&&!G.dead){
+  /* menu = ilustrasi CSS/SVG; kota 3D TIDAK dirender sama sekali */
+  return;
+ }
+ processBuildQueue(3.5);
+ if(!paused&&!G.dead){
   pollGamepad(dt);
-  updateChunks(G.p.x,G.p.z);
+  chunkT-=dt;
+  if(chunkT<=0){chunkT=.45;updateChunks(G.p.x,G.p.z);}
   updatePlayer(dt);
-  updateZombies(dt);
-  updateSurvival(dt);
-  updateSky(dt);
-  scanInteract();
+  updateZombies(dt);      /* AI tetap jalan walau di belakang kamera */
+  updateSurvival(dt);     /* waktu & survival tetap jalan */
+  updateSky(dt);          /* cuaca & cahaya tetap jalan */
+  scanT-=dt;
+  if(scanT<=0){scanT=.12;scanInteract();}
   updateHud(dt);
+  updateCulling(dt);      /* hanya render chunk belakang yang dimatikan */
   if(tracerT>0){tracerT-=dt;if(tracerT<=0)tracerMat.opacity=0;}
  }
+ /* bayangan diperbarui berkala (Rendah tiap 3 frame) */
+ if(frameNo%(settings.quality==="sedang"?2:3)===0)
+  renderer.shadowMap.needsUpdate=true;
  renderer.render(scene,camera);
 }
 /* ---------------- BOOT ---------------- */
-G=newState();G.time=17.7;G.p.x=32;G.p.z=32;
+G=newState();G.time=8.2;G.p.x=32;G.p.z=32;
 resize();applySettings();
-updateChunks(32,32);processBuildQueue(1200);
 rebuildPlaced();
 $("btnContinue").disabled=!hasSave();
 $("loading").classList.add("hidden");
 $("menu").classList.remove("hidden");
 requestAnimationFrame(loop);
 window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
- setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,
+ get camYaw(){return camYaw},get camPitch(){return camPitch},
+ setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,blockInfo,drawBigMap,drawMinimap,
+ renderBag,renderCraft,togglePanel,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)}};
