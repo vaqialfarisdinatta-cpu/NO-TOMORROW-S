@@ -8,6 +8,15 @@ Online dengan server sendiri (Termux) direncanakan untuk fase berikutnya.
 
 Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata).
 
+## v1.8
+- Posisi telapak tangan kanan diperbaiki: telapak di belakang gagang,
+  jari melingkar ke depan, ibu jari di sisi seberang (kapak & pistol).
+- SFX CC0 masuk game: 110 file OGG (erangan zombie posisi dekat/jauh,
+  langkah per permukaan, pintu, geledah, senjata, ambience
+  siang/malam/hujan, UI, mobil, detak jantung) tertanam sebagai
+  sfx-data.js. Lisensi per file di assets-src/sfx/LICENSES.md
+  (semua CC0 1.0 dari OpenGameArt).
+
 ## v1.5
 - Zombie hidup lagi dengan model Blender bertekstur vertex-color
   (rig + animasi Walk/Attack, varian warna antar zombie), menggantikan

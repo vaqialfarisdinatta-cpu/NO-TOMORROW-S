@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.7 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.8 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -655,10 +655,17 @@ function updateChunks(px,pz){
    ch.group.traverse(o=>{if(o.geometry)o.geometry.dispose()});
    chunks.delete(key);}}
  // atap transparan bila pemain di dalam bangunan chunk itu
+ let anyInside=false;
  for(const ch of chunks.values()){
   let inside=false;
   for(const r of ch.roofs)if(px>r.x1&&px<r.x2&&pz>r.z1&&pz<r.z2){inside=true;break}
+  if(inside)anyInside=true;
   if(ch.roofMesh)ch.roofMesh.visible=!inside;}
+ if(anyInside!==playerInside){
+  const first=playerInside===null;
+  playerInside=anyInside;
+  if(!first&&G&&G.mode==="play"&&AC)
+   playGroup(anyInside?"door_creak":"door_close",{vol:.4});}
 }
 const _frustum=new THREE.Frustum(),_pm=new THREE.Matrix4(),_sph=new THREE.Sphere();
 let cullT=0;
@@ -961,12 +968,13 @@ function losBlocked(x1,z1,x2,z2){
 const dynamicContainers=[]; // mayat zombie dll
 function damageZombie(z,dmg,fromX,fromZ){
  z.hp-=dmg;z.hitT=.18;z.state="chase";z.tx=fromX;z.tz=fromZ;
- playSound("hit");
+ playSound("hit",z.x,z.z);
+ if(z.hp>0)playGroup("zombie_hurt",{vol:.55,ref:4,max:45,x:z.x,z:z.z});
  if(z.hp<=0&&!z.dead){z.dead=true;z.corpseT=90;G.kills++;
   z.m.g.rotation.x=-Math.PI/2;z.m.g.position.y=.25;
   dynamicContainers.push({x:z.x,z:z.z,type:"mayat",name:"Mayat Zombie",
    id:"corpse_"+Date.now()+"_"+G.kills,corpse:z});
-  toast("Zombie tumbang. Total: "+G.kills);playSound("die");}
+  toast("Zombie tumbang. Total: "+G.kills);playSound("die",z.x,z.z);}
 }
 
 /* ---------------- OBJEK DIBANGUN ---------------- */
@@ -1001,44 +1009,218 @@ function rebuildPlaced(){
  scene.add(placedGroup);
 }
 
-/* ---------------- AUDIO PROSEDURAL ---------------- */
-let AC=null,rainGain=null;
+/* ---------------- AUDIO: SFX CC0 + fallback prosedural ----------------
+   Paket 110 OGG CC0 tertanam base64 di sfx-data.js (offline WebView),
+   di-decode malas per suara lalu di-cache. Suara dunia memakai
+   PannerNode (arah+jarak terbaca), ambience crossfade jam/cuaca,
+   master lewat compressor agar tidak ada suara meledak. Lisensi:
+   assets-src/sfx/LICENSES.md. Prosedural lama hanya fallback bila
+   buffer belum ter-decode. */
+let AC=null,masterGain=null,rainGain=null;
+const sfxBuf={},sfxPend={},ambNodes={};
+let thunderT=25,hornFarT=70,breathT=0,heartNode=null,engineNode=null;
+function sfxNames(prefix){
+ const bank=window.SFX_B64||{};
+ const re=new RegExp("^"+prefix+"(_\\d+)?$");
+ return Object.keys(bank).filter(k=>re.test(k));
+}
+function sfxPick(prefix){
+ const names=sfxNames(prefix);
+ return names.length?names[Math.floor(Math.random()*names.length)]:null;
+}
+function sfxDecode(name,cb){
+ if(sfxBuf[name]){cb(sfxBuf[name]);return}
+ if(sfxPend[name]){sfxPend[name].push(cb);return}
+ const b64=(window.SFX_B64||{})[name];
+ if(!b64||!AC){cb(null);return}
+ sfxPend[name]=[cb];
+ try{
+  const bin=atob(b64),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  AC.decodeAudioData(bytes.buffer.slice(0),buf=>{
+   sfxBuf[name]=buf;const cbs=sfxPend[name]||[];delete sfxPend[name];
+   for(const f of cbs)f(buf);
+  },()=>{const cbs=sfxPend[name]||[];delete sfxPend[name];
+   for(const f of cbs)f(null);});
+ }catch(e){const cbs=sfxPend[name]||[];delete sfxPend[name];
+  for(const f of cbs)f(null);}
+}
 function ensureAudio(){
- if(AC||!settings.sound)return;
+ if(!settings.sound)return;
+ if(AC){if(AC.state==="suspended")AC.resume();return}
  try{AC=new(window.AudioContext||window.webkitAudioContext)();
-  const len=AC.sampleRate*2,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
-  for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
-  const src=AC.createBufferSource();src.buffer=buf;src.loop=true;
-  const f=AC.createBiquadFilter();f.type="lowpass";f.frequency.value=900;
-  rainGain=AC.createGain();rainGain.gain.value=0;
-  src.connect(f).connect(rainGain).connect(AC.destination);src.start();
+  const comp=AC.createDynamicsCompressor();
+  comp.threshold.value=-16;comp.ratio.value=8;comp.attack.value=.003;
+  comp.release.value=.24;
+  masterGain=AC.createGain();masterGain.gain.value=.92;
+  masterGain.connect(comp);comp.connect(AC.destination);
+  startAmbience();
  }catch(e){}
 }
-function playSound(kind){
+/* putar satu SFX; opts: vol, x/z posisi dunia, rate, loop -> node handle */
+function playSfx(name,opts){
+ opts=opts||{};
+ if(!AC||!settings.sound||!name)return null;
+ const handle={src:null,gain:null,stop(){try{this.src&&this.src.stop()}catch(e){}}};
+ sfxDecode(name,buf=>{
+  if(!buf||!AC||!settings.sound)return;
+  const src=AC.createBufferSource();src.buffer=buf;
+  src.loop=!!opts.loop;
+  src.playbackRate.value=(opts.rate||1)*(.95+Math.random()*.1); // pitch +-5%
+  const g=AC.createGain();g.gain.value=opts.vol!==undefined?opts.vol:.7;
+  let out=g;
+  if(opts.x!==undefined){
+   const pan=AC.createPanner();
+   pan.panningModel="equalpower";pan.distanceModel="inverse";
+   pan.refDistance=opts.ref||4;pan.maxDistance=opts.max||90;
+   pan.rolloffFactor=opts.roll||1;
+   if(pan.positionX){pan.positionX.value=opts.x;pan.positionY.value=1.4;
+    pan.positionZ.value=opts.z;}
+   else if(pan.setPosition)pan.setPosition(opts.x,1.4,opts.z);
+   g.connect(pan);out=pan;
+  }
+  src.connect(g);out.connect(masterGain);
+  handle.src=src;handle.gain=g;
+  src.start();
+ });
+ return handle;
+}
+function playGroup(prefix,opts){return playSfx(sfxPick(prefix),opts)}
+/* loop ambience dengan gain yang di-crossfade updateAmbience */
+function ambLoop(key,name,vol){
+ if(ambNodes[key])return ambNodes[key];
+ const h=playSfx(name,{vol:0,loop:true,rate:1});
+ ambNodes[key]={h,target:vol};
+ return ambNodes[key];
+}
+function startAmbience(){
+ ambLoop("wind","wind_loop_01",.10);
+ ambLoop("birds","birds_morning_01",0);
+ ambLoop("crickets","crickets_night_01",0);
+ ambLoop("town","amb_dead_town_01",0);
+ ambLoop("rain","rain_loop_01",0);
+ rainGain=ambNodes.rain; // kompatibilitas updateSky lama tidak dipakai lagi
+}
+function setAmb(key,v){
+ const n=ambNodes[key];if(!n)return;
+ n.target=settings.sound?v:0;
+ if(n.h&&n.h.gain&&AC)
+  n.h.gain.gain.setTargetAtTime(n.target,AC.currentTime,1.4);
+}
+let ambT=0;
+function updateAmbience(dt){
+ if(!AC||!G)return;
+ /* listener mengikuti kepala pemain: arah zombie terbaca */
+ const L=AC.listener,p=G.p;
+ if(L.positionX){
+  L.positionX.setTargetAtTime(p.x,AC.currentTime,.05);
+  L.positionY.setTargetAtTime(1.6,AC.currentTime,.05);
+  L.positionZ.setTargetAtTime(p.z,AC.currentTime,.05);
+  L.forwardX.setTargetAtTime(Math.sin(camYaw),AC.currentTime,.05);
+  L.forwardY.setTargetAtTime(0,AC.currentTime,.05);
+  L.forwardZ.setTargetAtTime(Math.cos(camYaw),AC.currentTime,.05);
+  L.upX.value=0;L.upY.value=1;L.upZ.value=0;
+ }else if(L.setPosition){L.setPosition(p.x,1.6,p.z);
+  if(L.setOrientation)L.setOrientation(Math.sin(camYaw),0,Math.cos(camYaw),0,1,0);}
+ ambT-=dt;if(ambT>0)return;ambT=.5;
+ const t=G.time,rain=G.rain||0;
+ const day=clamp(Math.sin((t-6)/12*Math.PI),0,1);       // 0 malam, 1 siang
+ const night=(t<5.5||t>19.5)?1:clamp(1-day*1.6,0,1);
+ setAmb("wind",.07+rain*.08);
+ setAmb("birds",day*.16*(1-rain));
+ setAmb("town",day*.10*(1-rain*.7));
+ setAmb("crickets",night*.15*(1-rain*.8));
+ setAmb("rain",rain*.34);
+ /* guntur jauh saat hujan, klakson jauh jarang di siang hari */
+ thunderT-=ambT+.5;
+ if(rain>.35&&thunderT<=0){thunderT=16+Math.random()*30;
+  const a=Math.random()*Math.PI*2;
+  playSfx("thunder_far_01",{vol:.5,x:p.x+Math.sin(a)*70,z:p.z+Math.cos(a)*70,
+   ref:30,max:160,roll:.4});}
+ hornFarT-=ambT+.5;
+ if(day>.4&&rain<.3&&hornFarT<=0){hornFarT=90+Math.random()*160;
+  const a=Math.random()*Math.PI*2;
+  playSfx("car_horn_far_01",{vol:.35,x:p.x+Math.sin(a)*80,
+   z:p.z+Math.cos(a)*80,ref:25,max:170,roll:.4});}
+ /* detak jantung saat sekarat/berdarah */
+ const sev=p.hp<38||p.bleed>0?clamp(1-p.hp/45,.25,1):0;
+ if(sev>0&&!heartNode){
+  heartNode=playSfx(p.hp<22?"heartbeat_fast_01":"heartbeat_slow_01",
+   {vol:.0,loop:true});
+ }
+ if(heartNode&&heartNode.gain)
+  heartNode.gain.gain.setTargetAtTime(settings.sound?sev*.55:0,
+   AC.currentTime,.4);
+ if(sev<=0&&heartNode){heartNode.stop();heartNode=null;}
+}
+/* permukaan langkah: dalam bangunan=kayu, jalan=aspal, sisanya rumput */
+let playerInside=null;
+function stepSurface(){
+ if(playerInside)return "step_wood";
+ const mx=((G.p.x%BLOCK)+BLOCK)%BLOCK,mz=((G.p.z%BLOCK)+BLOCK)%BLOCK;
+ const road=Math.min(mx,BLOCK-mx)<ROAD/2+1||Math.min(mz,BLOCK-mz)<ROAD/2+1;
+ if(road)return "step_asphalt";
+ const info=blockInfo(Math.floor(G.p.x/BLOCK),Math.floor(G.p.z/BLOCK));
+ if(info.type==="parking"||info.type==="commercial")return "step_metal";
+ return "step_grass";
+}
+function playStep(sprint,crouch){
+ playGroup(stepSurface(),{vol:crouch?.16:sprint?.55:.38,
+  rate:sprint?1.12:crouch?.9:1});
+}
+/* fallback prosedural lama (hanya bila buffer belum siap) */
+function playProc(kind){
  if(!AC||!settings.sound)return;
  const t=AC.currentTime;
- const noise=(dur,freq,gain,type)=>{const len=AC.sampleRate*dur,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
+ const noise=(dur,freq,gain,type)=>{const len=AC.sampleRate*dur,
+   buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
   for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
   const s=AC.createBufferSource();s.buffer=buf;
   const f=AC.createBiquadFilter();f.type=type||"lowpass";f.frequency.value=freq;
   const g=AC.createGain();g.gain.value=gain;
-  s.connect(f).connect(g).connect(AC.destination);s.start();};
- const tone=(f0,f1,dur,gain,type)=>{const o=AC.createOscillator(),g=AC.createGain();
+  s.connect(f).connect(g).connect(masterGain);s.start();};
+ const tone=(f0,f1,dur,gain,type)=>{const o=AC.createOscillator(),
+   g=AC.createGain();
   o.type=type||"sine";o.frequency.setValueAtTime(f0,t);
   o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
-  g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  o.connect(g).connect(AC.destination);o.start();o.stop(t+dur);};
+  g.gain.setValueAtTime(gain,t);
+  g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(masterGain);o.start();o.stop(t+dur);};
  if(kind==="step")noise(.07,500,.05);
- else if(kind==="hit"){noise(.12,700,.22);tone(90,45,.14,.2,"triangle");}
- else if(kind==="gun"){noise(.28,3200,.5,"highpass");tone(140,40,.25,.35,"square");}
- else if(kind==="hurt")tone(220,110,.2,.18,"sawtooth");
- else if(kind==="groan")tone(75+Math.random()*40,55,.7,.07,"sawtooth");
- else if(kind==="die")tone(120,35,.6,.16,"sawtooth");
- else if(kind==="pickup")tone(660,880,.09,.08,"triangle");
- else if(kind==="eat")noise(.18,900,.1);
- else if(kind==="craft"){noise(.1,1200,.15);setTimeout(()=>noise(.1,1000,.15),130);}
- else if(kind==="car")tone(70,50,.3,.12,"square");
- else if(kind==="crash"){noise(.35,600,.4);tone(60,30,.4,.3,"triangle");}
+ else if(kind==="hit"){noise(.12,700,.2);tone(90,45,.14,.18,"triangle");}
+ else if(kind==="gun"){noise(.28,3200,.45,"highpass");tone(140,40,.25,.3,"square");}
+ else if(kind==="hurt")tone(220,110,.2,.16,"sawtooth");
+ else if(kind==="groan")tone(75+Math.random()*40,55,.7,.06,"sawtooth");
+ else if(kind==="die")tone(120,35,.6,.14,"sawtooth");
+ else if(kind==="pickup")tone(660,880,.09,.07,"triangle");
+ else if(kind==="eat")noise(.18,900,.09);
+ else if(kind==="craft"){noise(.1,1200,.13);setTimeout(()=>noise(.1,1000,.13),130);}
+ else if(kind==="car")tone(70,50,.3,.1,"square");
+ else if(kind==="crash"){noise(.35,600,.35);tone(60,30,.4,.26,"triangle");}
+}
+/* API lama dipertahankan; x/z opsional untuk suara posisi zombie dll */
+function playSound(kind,x,z){
+ if(!AC||!settings.sound)return;
+ const pos=x!==undefined?{x,z}:{};
+ const d=x!==undefined&&G?Math.hypot(x-G.p.x,z-G.p.z):0;
+ const pick={
+  hit:()=>playGroup("melee_hit",{vol:.75,...pos}),
+  gun:()=>playGroup("pistol_shot",{vol:.95}),
+  hurt:()=>playGroup("player_hurt",{vol:.8}),
+  groan:()=>playGroup(d>17?"zombie_groan_far":"zombie_groan",
+    {vol:d>17?.8:.75,ref:5,max:85,...pos}),
+  die:()=>playGroup("zombie_die",{vol:.8,ref:5,max:70,...pos}),
+  pickup:()=>playGroup("item_pickup",{vol:.55}),
+  eat:()=>playGroup("eat",{vol:.65}),
+  craft:()=>playGroup("ui_click",{vol:.4}),
+  car:()=>playGroup("car_engine_start",{vol:.6}),
+  crash:()=>{playGroup("melee_hit",{vol:.9});playGroup("window_break",{vol:.4});},
+  step:()=>playStep(false,false),
+ }[kind];
+ if(!pick){playProc(kind);return}
+ const name=kind==="groan"?sfxPick(d>17?"zombie_groan_far":"zombie_groan"):null;
+ if(kind==="groan"&&name&&!sfxBuf[name])playProc(kind); // jangan senyap saat decode pertama
+ pick();
 }
 
 /* ---------------- INVENTORY / LOOT ---------------- */
@@ -1157,7 +1339,8 @@ function pressable(el,onDown,onUp){
   pressable($("btnMap"),()=>toggleHeldMap());
  /* tombol menu/panel: visual seketika, aksi tetap click agar tidak dobel */
  document.querySelectorAll(".mbtn,.closeRow button,#mapTools button").forEach(b=>{
-  b.addEventListener("pointerdown",e=>{ensureAudio();b.classList.add("pressed");
+  b.addEventListener("pointerdown",e=>{ensureAudio();
+   playGroup("ui_click",{vol:.3});b.classList.add("pressed");
    try{b.setPointerCapture(e.pointerId)}catch(err){}});
   const off=()=>b.classList.remove("pressed");
   b.addEventListener("pointerup",off);b.addEventListener("pointercancel",off);
@@ -1169,6 +1352,8 @@ function pressable(el,onDown,onUp){
   if(e.code==="KeyR")cycleWeapon();
   if(e.code==="KeyC"&&G){G.p.crouch=!G.p.crouch;$("tbCrouch").classList.toggle("on",G.p.crouch);}
   if(e.code==="KeyL")toggleLight();
+  if(e.code==="KeyH"&&G.car){playGroup("car_horn",{vol:.8});
+   makeNoise(G.p.x,G.p.z,55);}
   if(e.code==="Tab"){e.preventDefault();togglePanel("panelBag");}
   if(e.code==="KeyM")toggleHeldMap();
   if(e.code==="Escape")togglePanel("panelPause");
@@ -1187,6 +1372,9 @@ function cycleWeapon(){
  const ws=[null,...G.inv.filter(i=>ITEMS[i.id].weapon).map(i=>i.id)];
  const cur=ws.indexOf(G.p.weapon);
  G.p.weapon=ws[(cur+1)%ws.length];
+ if(G.p.weapon==="pistol")playSfx("pistol_reload_01",{vol:.6});
+ else if(G.p.weapon==="pisau")playSfx("knife_draw_01",{vol:.55});
+ else if(G.p.weapon)playGroup("melee_swing",{vol:.3});
  toast("Senjata: "+(G.p.weapon?ITEMS[G.p.weapon].n:"Tangan Kosong"),1400);
  updateWeaponHud();
 }
@@ -1241,6 +1429,9 @@ function interact(){
  const it=nearestInteract;
  if(it.kind==="search"||it.kind==="crate"){
   G.search={target:it,t:0,dur:it.kind==="crate"?.8:2.1};
+  playGroup(it.kind==="crate"?"loot_box":it.c&&it.c.corpse?"loot_bag"
+   :it.c&&["lemari","kamar","kantor"].includes(it.c.type)?"loot_drawer":"loot_box",
+   {vol:.6});
   $("searchLbl").textContent=it.kind==="crate"?"MEMBUKA PETI...":"MENGELEDAH...";
   $("searchWrap").classList.remove("hidden");
  }else if(it.kind==="bed"){
@@ -1258,8 +1449,11 @@ function interact(){
   advanceTime(.7);G.p.pain=Math.max(0,G.p.pain-25);G.p.tired=Math.max(0,G.p.tired-8);
   toast("Hangat di dekat api. Nyeri berkurang.");
  }else if(it.kind==="car"){
-  if(it.car.fuel<=0){toast("Bensin habis. Cari jerigen bensin.");return}
-  G.car=it.car;camYaw=it.car.ry;camPitch=-.04;playSound("car");updateViewModel();toast("Di kursi pengemudi. Joystick/WASD: gas & setir. AKSI: keluar.");
+  if(it.car.fuel<=0){toast("Bensin habis. Cari jerigen bensin.");playGroup("door_locked",{vol:.55});return}
+  G.car=it.car;camYaw=it.car.ry;camPitch=-.04;
+  playGroup("car_door_open",{vol:.65});
+  setTimeout(()=>playGroup("car_engine_start",{vol:.7}),260);
+  engineNode=playSfx("car_engine_loop_01",{vol:0,loop:true,rate:.8});updateViewModel();toast("Di kursi pengemudi. Joystick/WASD: gas & setir. AKSI: keluar.");
  }else if(it.kind==="carExit")exitCar();
 }
 function exitCar(){
@@ -1267,7 +1461,9 @@ function exitCar(){
  G.cars[car.id]={x:car.x,z:car.z,ry:car.ry,fuel:car.fuel,hp:car.hp};
  G.p.x=car.x+Math.cos(car.ry)*1.8;G.p.z=car.z-Math.sin(car.ry)*1.8;
  [G.p.x,G.p.z]=collide(G.p.x,G.p.z,.45);
- car.speed=0;G.car=null;camYaw=G.p.yaw;updateViewModel();saveGame();
+ car.speed=0;G.car=null;camYaw=G.p.yaw;
+ playGroup("car_door_close",{vol:.65});playGroup("car_engine_off",{vol:.55});
+ if(engineNode){engineNode.stop();engineNode=null;}updateViewModel();saveGame();
 }
 function finishSearch(){
  const it=G.search.target;G.search=null;$("searchWrap").classList.add("hidden");
@@ -1298,7 +1494,7 @@ function attack(){
  if(!w.gun)playHandsAttack(false);
  const fx=Math.sin(p.yaw),fz=Math.cos(p.yaw);
  if(w.gun){
-  if(countItem("peluru")<=0){toast("Peluru habis!");playSound("craft");return}
+  if(countItem("peluru")<=0){toast("Peluru habis!");playGroup("ui_click",{vol:.5});return}
   removeItem("peluru",1);playSound("gun");makeNoise(p.x,p.z,w.noise);
   playHandsAttack(true);
   let best=null,bestD=1e9;
@@ -1317,7 +1513,9 @@ function attack(){
   flash.intensity=Math.max(flash.intensity,26);
   if(best)damageZombie(best,w.dmg,p.x,p.z);
  }else{
-  playSound("hit");makeNoise(p.x,p.z,w.noise);
+  if(p.weapon==="pisau")playGroup("knife",{vol:.55});
+  else playGroup("melee_swing",{vol:.6});
+  makeNoise(p.x,p.z,w.noise);
   let hits=0;
   const sorted=zombies.filter(z=>z.active&&!z.dead)
    .sort((a,b2)=>dist2(a.x,a.z,p.x,p.z)-dist2(b2.x,b2.z,p.x,p.z));
@@ -1397,7 +1595,7 @@ function updateSky(dt){
  if(G.rain>0.02){const pos=rainGeo.attributes.position;
   for(let i=0;i<pos.count;i++){let y=pos.getY(i)-dt*17;if(y<0)y=26;pos.setY(i,y);}
   pos.needsUpdate=true;}
- if(rainGain)rainGain.gain.value=settings.sound?G.rain*.09:0;
+ updateAmbience(dt);
  updateClouds(dt,t); // awan bergerak & berganti warna mengikuti waktu/cuaca
  // senter
  const p=G.p;
@@ -1456,10 +1654,13 @@ function updatePlayer(dt){
   walkPhase+=dt*(sprint?11.5:p.crouch?6:8.2);
   bobT+=dt*(sprint?11.5:p.crouch?6:8.2);
   p.stepT-=dt*(sprint?1.7:1);
-  if(p.stepT<=0){p.stepT=.42;playSound("step");
+  if(p.stepT<=0){p.stepT=.42;playStep(sprint,p.crouch);
    if(sprint)makeNoise(p.x,p.z,17);else if(!p.crouch)makeNoise(p.x,p.z,6);}
   if(G.search){G.search=null;$("searchWrap").classList.add("hidden");toast("Pencarian batal.",1200);}
  }
+ breathT-=dt;
+ if(sprint&&moving&&p.stam<38&&breathT<=0){breathT=1.6;
+  playSfx("player_breath_01",{vol:.5});}
  if(sprint&&moving)p.stam=Math.max(0,p.stam-dt*15);
  else p.stam=Math.min(100,p.stam+dt*(moving?6:11));
  p.swing=Math.max(0,p.swing-dt*3.2);
@@ -1512,7 +1713,12 @@ function updateCar(dt,ix,iz){
  car.mesh.position.set(car.x,0,car.z);car.mesh.rotation.y=car.ry;
  if(Math.abs(car.speed)>.5){car.fuel=Math.max(0,car.fuel-dt*.14*Math.abs(car.speed)/10);
   makeNoise(car.x,car.z,30+Math.abs(car.speed));
-  if(Math.random()<dt*2)playSound("car");}
+  }
+ if(engineNode&&engineNode.gain&&AC){
+  engineNode.gain.gain.setTargetAtTime(
+   settings.sound?.16+Math.min(.3,Math.abs(car.speed)*.012):0,AC.currentTime,.2);
+  if(engineNode.src)engineNode.src.playbackRate.setTargetAtTime(
+   .8+Math.min(.9,Math.abs(car.speed)*.035),AC.currentTime,.2);}
  p.x=car.x;p.z=car.z;p.yaw=car.ry;
  playerModel.g.visible=false;
  for(const z of zombies){if(!z.active||z.dead)continue;
@@ -1558,7 +1764,7 @@ function updateZombies(dt){
     const ang=Math.atan2(p.x-z.x,p.z-z.z);
     let dy=ang-z.yaw;while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
     if((Math.abs(dy)<1.15||d<5.5)&&!losBlocked(z.x,z.z,p.x,p.z)){
-     z.state="chase";z.tx=p.x;z.tz=p.z;playSound("groan");}}
+     z.state="chase";z.tx=p.x;z.tz=p.z;playSound("groan",z.x,z.z);}}
   }else{z.tx=p.x;z.tz=p.z;
    if(d>64)z.state="wander";}
   let tx,tz,spd;
@@ -1574,13 +1780,14 @@ function updateZombies(dt){
   const dx=tx-z.x,dz=tz-z.z,dd=Math.hypot(dx,dz);
   z.atkCd-=dt;z.hitT=Math.max(0,z.hitT-dt);
   z.groanT-=dt;
-  if(z.groanT<=0){z.groanT=5+Math.random()*9;if(d<34)playSound("groan");}
+  if(z.groanT<=0){z.groanT=8+Math.random()*13;if(d<58)playSound("groan",z.x,z.z);}
   /* Pengaman: hanya zombie yang benar-benar terlihat (model termuat
      atau fallback kotak tampil) yang boleh menyerang & bikin berdarah. */
   const zVisible=z.m.g.visible&&(zombieModelReady||z.m.fallback.g.visible);
   if(z.state==="chase"&&d<1.55&&!G.car&&zVisible){
    z.yaw=Math.atan2(p.x-z.x,p.z-z.z);
-   if(z.atkCd<=0&&z.windup<=0){z.windup=.48;z.atkAnim=true;} // ancang-ancang
+   if(z.atkCd<=0&&z.windup<=0){z.windup=.48;z.atkAnim=true;
+     playGroup("zombie_attack",{vol:.8,ref:4,max:40,x:z.x,z:z.z});} // ancang-ancang
    if(z.windup>0){z.windup-=dt;
     if(z.windup<=0){z.atkCd=1.45;
      if(d<1.95&&!G.car)hurtPlayer(7+Math.random()*8);}} // pukulan hanya bila masih dekat
@@ -1912,7 +2119,7 @@ function toggleHeldMap(force){
  $("heldMap").classList.toggle("hidden",!heldMap);
  updateViewModel();
  $("btnMap").classList.toggle("on",heldMap);
- if(heldMap){mapT=0;drawHeldMap();playSound("pickup");}
+ if(heldMap){mapT=0;drawHeldMap();playGroup("ui_map_paper",{vol:.6});}
 }
 (function(){ /* zoom kertas; kertasnya sendiri tembus sentuh agar tetap bisa menoleh */
  const zoom=f=>{mapView.scale=clamp((mapView.scale||.8)*f,.3,2.8);drawHeldMap();};
@@ -1935,7 +2142,7 @@ function togglePanel(id){
  // hanya JEDA yang menjeda; TAS overlay in-game, dunia tetap jalan
  paused=(id==="panelPause")||(wasPaused&&id==="panelSettings");
  $(id).classList.remove("hidden");
- if(id==="panelBag")renderBag();
+ if(id==="panelBag"){renderBag();playGroup("ui_bag_open",{vol:.55});}
  if(id==="panelPause")$("pauseHint").textContent=
   "Hari "+G.day+" · tersimpan otomatis.";
  updateViewModel();
@@ -2051,15 +2258,15 @@ function useItem(idx){
  if(!def.use)return;
  let ok=true,msg="";
  if(def.use==="food"){p.food=clamp(p.food+def.v,0,100);msg="Makan "+def.n+".";playSound("eat");}
- else if(def.use==="water"){p.water=clamp(p.water+def.v,0,100);msg="Minum "+def.n+".";playSound("eat");}
- else if(def.use==="coffee"){p.tired=Math.max(0,p.tired-def.v);p.water=clamp(p.water+8,0,100);msg="Kopi. Mata melek lagi.";}
+ else if(def.use==="water"){p.water=clamp(p.water+def.v,0,100);msg="Minum "+def.n+".";playGroup("drink",{vol:.65});}
+ else if(def.use==="coffee"){p.tired=Math.max(0,p.tired-def.v);p.water=clamp(p.water+8,0,100);msg="Kopi. Mata melek lagi.";playGroup("drink",{vol:.6});}
  else if(def.use==="bandage"){if(p.bleed<=0&&p.hp>92){ok=false;msg="Belum perlu perban."}
-  else{p.bleed=0;p.hp=clamp(p.hp+9,0,100);msg="Luka dibalut. Pendarahan berhenti.";}}
+  else{p.bleed=0;p.hp=clamp(p.hp+9,0,100);msg="Luka dibalut. Pendarahan berhenti.";playGroup("bandage",{vol:.65});}}
  else if(def.use==="pain"){p.pain=Math.max(0,p.pain-55);msg="Nyeri mereda.";}
  else if(def.use==="antibio"){if(p.infect<=0){ok=false;msg="Tidak ada infeksi."}
   else{p.infect=Math.max(0,p.infect-65);msg="Antibiotik bekerja.";}}
  else if(def.use==="battery"){p.battery=100;msg="Baterai senter penuh lagi.";}
- else if(def.use==="backpack"){G.cap+=10;msg="Ransel dipakai. Kapasitas +10 kg.";}
+ else if(def.use==="backpack"){G.cap+=10;msg="Ransel dipakai. Kapasitas +10 kg.";playGroup("loot_bag",{vol:.6});}
  else if(def.use==="fuel"){
   let car=G.car;
   if(!car)for(const ch of nearbyChunks(p.x,p.z))for(const c of ch.cars)
@@ -2237,4 +2444,4 @@ window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  renderBag,togglePanel,toggleHeldMap,updateHud,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
  sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get zombieModelReady(){return zombieModelReady},get zombieModelFailed(){return zombieModelFailed},get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap},
- handsGroup,get handsReady(){return handsReady},get handsFailed(){return handsFailed},get handsPose(){return handsPose},handsActions:()=>Object.keys(handsActions),updateViewModel,attack:()=>attack()};
+ handsGroup,sfxNames,playGroup,playSfx,ambNodes,get audioCtx(){return AC},get handsReady(){return handsReady},get handsFailed(){return handsFailed},get handsPose(){return handsPose},handsActions:()=>Object.keys(handsActions),updateViewModel,attack:()=>attack()};
