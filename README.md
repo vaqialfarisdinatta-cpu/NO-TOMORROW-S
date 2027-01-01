@@ -8,6 +8,15 @@ Online dengan server sendiri (Termux) direncanakan untuk fase berikutnya.
 
 Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata).
 
+## v1.3
+- Peta dipegang seperti map kertas di tangan (bawah-tengah layar,
+  perspektif ringan): pemain tetap bisa berjalan dan menoleh, penanda
+  bergerak live, zoom +/- di tepi kertas. Minimap lingkaran dihilangkan
+  agar tidak dobel.
+- Tas dirombak jadi ransel field-kit: kantong berjahitan, kategori
+  Semua/Makanan/Medis/Alat/Senjata/Bahan, beban terbaca, status badan.
+- Menu craft dihilangkan (didesain ulang nanti). Jam HUD cukup HH:MM.
+
 ## v1.1
 - First-person tanpa tangan; senjata saja terlihat melayang rendah.
 - UI dirombak: menu ilustrasi (tanpa kota 3D), HUD, tas grid, craft,

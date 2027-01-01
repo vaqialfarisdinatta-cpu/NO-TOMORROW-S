@@ -50,7 +50,7 @@ svg.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #mapWrap{position:absolute;top:12px;right:14px;width:112px;height:112px;z-index:2}
 #minimap{width:112px;height:112px;border-radius:50%;border:2px solid rgba(239,231,211,.55);box-shadow:0 4px 18px rgba(0,0,0,.5),inset 0 0 0 3px rgba(13,16,13,.55);background:#232b1f}
 #mapWrap .n{position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--ink);border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:9px;font-weight:900;letter-spacing:1px}
-#fps{position:absolute;top:132px;right:20px;font-size:11px;font-weight:700;letter-spacing:1px;color:#cfe0b8;text-shadow:0 1px 4px #000;z-index:2}
+#fps{position:absolute;top:14px;right:18px;font-size:11px;font-weight:700;letter-spacing:1px;color:#cfe0b8;text-shadow:0 1px 4px #000;z-index:2}
 #bars{position:absolute;left:16px;bottom:152px;width:178px;display:flex;flex-direction:column;gap:6px;z-index:2}
 .bar{display:flex;align-items:center;gap:8px}
 .bar svg{width:15px;height:15px;color:var(--bone);filter:drop-shadow(0 1px 3px rgba(0,0,0,.9))}
@@ -90,13 +90,6 @@ svg.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .card{background:linear-gradient(165deg,rgba(26,32,25,.97),rgba(18,22,15,.97) 70%);border-left:1px solid rgba(239,231,211,.28);border-radius:20px 0 0 20px;box-shadow:-24px 0 60px rgba(0,0,0,.55);width:min(700px,94vw);max-height:100vh;height:100vh;overflow:auto;padding:18px 20px;scrollbar-width:none}
 #panelPause,#panelSettings,#panelHelp,#death{align-items:center;justify-content:center;padding:12px;background:rgba(7,9,7,.8)}
 #panelPause .card,#panelSettings .card,#panelHelp .card{height:auto;max-height:94vh;border:1px solid rgba(239,231,211,.28);border-radius:18px}
-#panelMap{background:none}
-#panelMap .card{width:100vw;height:100vh;max-height:none;border:0;border-radius:0;padding:0;position:relative;overflow:hidden;background:#20291d}
-#panelMap .cardHead{position:absolute;top:0;left:0;right:0;z-index:3;margin:0;padding:14px 18px;border:0;background:linear-gradient(180deg,rgba(10,13,10,.78),transparent)}
-#panelMap #bigmap{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0}
-#panelMap .legend{position:absolute;left:16px;bottom:14px;z-index:3;margin:0;background:rgba(10,13,10,.66);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
-#panelMap .closeRow{position:absolute;right:16px;bottom:14px;z-index:3;margin:0}
-#panelMap .closeRow button{flex:none;padding:11px 22px;border-radius:999px}
 .card::-webkit-scrollbar{display:none}
 .cardHead{display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--line);padding-bottom:11px;margin-bottom:13px}
 .card h2{margin:0;font-family:Georgia,serif;font-size:22px;letter-spacing:3px;font-weight:700}
@@ -105,51 +98,73 @@ svg.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .closeRow button{flex:1;position:relative;padding:13px;border-radius:12px;background:linear-gradient(180deg,#c04a36,#96352a);border:1px solid rgba(255,200,180,.45);color:#fff;font-weight:900;letter-spacing:2.5px;font-size:13px;transition:transform .1s,filter .1s}
 .closeRow button.alt{background:#242b21;border-color:rgba(239,231,211,.3);color:var(--bone)}
 .closeRow button.pressed{transform:scale(.97);filter:brightness(1.25)}
-/* tas */
-#bagBody{display:flex;gap:16px}
-#bagGrid{flex:1.35;display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:9px;align-content:start;max-height:56vh;overflow:auto;scrollbar-width:none}
+/* tas: ransel field-kit kain olive, kantong berjahitan, label kain */
+#panelBag{background:linear-gradient(90deg,rgba(7,9,7,0),rgba(7,9,7,.38) 52%)}
+.bagCard{position:relative;background:repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 2px,transparent 2px 4px),repeating-linear-gradient(90deg,rgba(0,0,0,.05) 0 2px,transparent 2px 4px),linear-gradient(168deg,#39412f,#272e20 58%,#1e2419);border-left:3px solid #171c13;box-shadow:-24px 0 60px rgba(0,0,0,.6),inset 0 0 0 1px rgba(239,231,211,.14)}
+.bagCard:before,.bagCard:after{content:"";position:absolute;top:0;bottom:0;width:34px;background:linear-gradient(90deg,#20261a,#2e3626 45%,#1c2217);border-left:1px dashed rgba(219,205,164,.4);border-right:1px dashed rgba(219,205,164,.4);pointer-events:none}
+.bagCard:before{left:26px}.bagCard:after{right:26px}
+.bagIn{position:relative;z-index:1;padding:2px 34px 0}
+.bagTag{display:inline-block;transform:rotate(-1.4deg);background:#d8c9a0;color:#3d3421;font-size:9.5px;font-weight:900;letter-spacing:3px;padding:4px 10px;border:1px dashed rgba(61,52,33,.65);box-shadow:0 2px 7px rgba(0,0,0,.4)}
+.bagHead{display:flex;align-items:flex-end;gap:16px;margin-top:7px}
+.bagHead h2{margin:0;font-family:Georgia,serif;font-size:30px;letter-spacing:2px;line-height:1;color:var(--bone)}
+.bagHead .hint{font-size:11.5px;color:#c4cda9;line-height:1.45;padding-bottom:2px}
+#bagLoad{margin:12px 0 4px}
+#bagLoad .lr{display:flex;justify-content:space-between;font-size:10px;font-weight:900;letter-spacing:2.5px;color:#c4cda9}
+#bagLoad .tr{height:10px;margin-top:5px;border-radius:3px;background:rgba(8,10,8,.65);box-shadow:inset 0 0 0 1px rgba(219,205,164,.35),inset 0 3px 6px rgba(0,0,0,.7);overflow:hidden}
+#bagLoad i{display:block;height:100%;background:repeating-linear-gradient(45deg,#a8742c 0 8px,#c08a3a 8px 16px);transition:width .25s}
+#bagLoad.heavy i{background:repeating-linear-gradient(45deg,#8c2b20 0 8px,#b3402f 8px 16px)}
+#bagCats{display:flex;gap:7px;flex-wrap:wrap;margin:13px 0 12px}
+#bagCats button{position:relative;padding:8px 13px;background:#232b1e;color:#cdd6b4;border:1px dashed rgba(219,205,164,.45);font-size:10.5px;font-weight:900;letter-spacing:1.8px;transform:rotate(-.6deg);transition:background .1s,transform .1s}
+#bagCats button:nth-child(even){transform:rotate(.7deg)}
+#bagCats button:after{content:"";position:absolute;inset:-6px}
+#bagCats button.on{background:#b3402f;border-color:#e8b09d;color:#fff;transform:rotate(0) scale(1.05)}
+#bagCats button.pressed{transform:scale(.94)}
+#bagBody{display:flex;gap:18px}
+#bagGrid{flex:1.4;display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:10px;align-content:start;max-height:52vh;overflow:auto;scrollbar-width:none;padding:3px}
 #bagGrid::-webkit-scrollbar{display:none}
-.slot{position:relative;border:1px solid rgba(239,231,211,.2);border-radius:14px;background:rgba(239,231,211,.045);padding:10px 6px 8px;text-align:center;transition:border-color .1s,background .1s,transform .1s}
-.slot svg{width:27px;height:27px;color:var(--bone2)}
-.slot .sn{font-size:10px;font-weight:700;line-height:1.25;margin-top:5px;min-height:25px}
-.slot .sq{position:absolute;top:5px;right:7px;font-size:10px;font-weight:900;color:#ffe9b8}
-.slot .eq{position:absolute;top:5px;left:7px;width:8px;height:8px;border-radius:50%;background:var(--red2)}
-.slot.sel{border-color:var(--red2);background:rgba(179,64,47,.18);transform:scale(1.03)}
-.slot.pressed{transform:scale(.95)}
-#bagDetail{flex:1;border-left:1px solid var(--line);padding-left:16px;display:flex;flex-direction:column;gap:8px;min-width:190px}
-#bagDetail .di{width:44px;height:44px;color:var(--bone)}
-#bagDetail h3{margin:0;font-family:Georgia,serif;font-size:19px;letter-spacing:.5px}
-#bagDetail p{margin:0;font-size:12.5px;color:var(--bone2);line-height:1.55}
-#bagDetail .meta{font-size:11px;letter-spacing:1px;color:var(--mut)}
+.slot{position:relative;border:1px dashed rgba(219,205,164,.42);border-radius:7px 7px 13px 13px;background:linear-gradient(180deg,rgba(0,0,0,.34),rgba(0,0,0,.16) 55%,rgba(255,255,255,.035));box-shadow:inset 0 7px 13px rgba(0,0,0,.55),inset 0 -2px 0 rgba(239,231,211,.09);padding:11px 5px 8px;text-align:center;transition:border-color .1s,background .1s,transform .1s}
+.slot:before{content:"";position:absolute;top:0;left:12%;right:12%;height:7px;border-radius:0 0 6px 6px;background:rgba(219,205,164,.16);border-bottom:1px dashed rgba(219,205,164,.4)}
+.slot svg{width:31px;height:31px;color:#e6dcc0;filter:drop-shadow(0 2px 3px rgba(0,0,0,.65))}
+.slot .sn{font-size:10px;font-weight:800;line-height:1.25;margin-top:5px;min-height:25px;color:#efe7d3}
+.slot .sw{font-size:9px;letter-spacing:1px;color:#aeb894;font-weight:700}
+.slot .sq{position:absolute;top:9px;right:6px;font-size:10px;font-weight:900;color:#2b2113;background:#d8c86a;border-radius:3px;padding:1px 5px;transform:rotate(3deg)}
+.slot .eq{position:absolute;top:10px;left:6px;font-size:8px;font-weight:900;letter-spacing:1px;color:#fff;background:#b3402f;border-radius:3px;padding:2px 5px;transform:rotate(-4deg)}
+.slot.sel{border:1.5px solid #d95d43;background:linear-gradient(180deg,rgba(179,64,47,.34),rgba(0,0,0,.2));transform:translateY(-3px) rotate(-.6deg)}
+.slot.pressed{transform:scale(.94)}
+.slot.empty{opacity:.42;pointer-events:none}
+.slot.empty svg{color:#8a927f}
+#bagDetail{flex:1;min-width:198px;border-left:1px dashed rgba(219,205,164,.4);padding-left:18px;display:flex;flex-direction:column;gap:8px}
+#bagDetail .patch{align-self:flex-start;background:#e6dcc0;color:#33301f;padding:10px 14px 7px;transform:rotate(-1.6deg);box-shadow:0 5px 16px rgba(0,0,0,.45);border:1px dashed rgba(61,52,33,.6)}
+#bagDetail .patch svg{width:42px;height:42px;color:#3d3421}
+#bagDetail h3{margin:2px 0 0;font-family:Georgia,serif;font-size:21px;letter-spacing:.4px}
+#bagDetail p{margin:0;font-size:12.5px;color:#d9d2ba;line-height:1.55}
+#bagDetail .meta{display:flex;flex-wrap:wrap;gap:6px}
+#bagDetail .meta span{font-size:10px;font-weight:900;letter-spacing:1.2px;padding:4px 8px;border:1px solid rgba(219,205,164,.45);color:#e6dcc0;background:rgba(0,0,0,.28)}
+#bagBodyStatus{margin-top:4px;border-top:1px dashed rgba(219,205,164,.35);padding-top:9px;display:flex;flex-direction:column;gap:5px}
+#bagBodyStatus .bs{display:flex;align-items:center;gap:8px;font-size:9.5px;font-weight:900;letter-spacing:2px;color:#c4cda9}
+#bagBodyStatus .bs .tr{flex:1;height:5px;background:rgba(8,10,8,.65);box-shadow:inset 0 0 0 1px rgba(219,205,164,.3);overflow:hidden}
+#bagBodyStatus .bs i{display:block;height:100%}
 #bagDetail .acts{display:flex;flex-direction:column;gap:8px;margin-top:auto}
-#bagDetail .acts button{position:relative;padding:12px;border-radius:11px;background:#2a3327;border:1px solid rgba(239,231,211,.32);font-weight:900;letter-spacing:2px;font-size:12px}
-#bagDetail .acts button.primary{background:linear-gradient(180deg,#c04a36,#96352a);border-color:rgba(255,200,180,.45);color:#fff}
-#bagDetail .acts button.pressed{transform:scale(.97);filter:brightness(1.3)}
-#bagDetail .acts button:disabled{opacity:.35}
-.emptyNote{grid-column:1/-1;text-align:center;color:var(--mut);font-size:13px;padding:34px 0;line-height:1.7}
-/* craft */
-#craftList{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:11px}
-.recipe{border:1px solid rgba(239,231,211,.2);border-radius:15px;background:rgba(239,231,211,.045);padding:14px;display:flex;flex-direction:column;gap:8px}
-.recipe .rh{display:flex;align-items:center;gap:11px}
-.recipe .rh svg{width:26px;height:26px;color:var(--bone2)}
-.recipe h3{margin:0;font-size:14.5px;letter-spacing:.4px}
-.recipe p{margin:0;font-size:11.5px;color:var(--mut);line-height:1.5;flex:1}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font-size:10.5px;font-weight:800;letter-spacing:.5px;padding:4px 9px;border-radius:999px;border:1px solid rgba(157,184,119,.55);color:#cfe0b8;background:rgba(93,115,70,.25)}
-.chip.no{border-color:rgba(217,93,67,.6);color:#ffb59d;background:rgba(140,43,32,.25)}
-.recipe button{position:relative;padding:11px;border-radius:11px;background:linear-gradient(180deg,#c04a36,#96352a);border:1px solid rgba(255,200,180,.45);color:#fff;font-weight:900;letter-spacing:2.5px;font-size:12px}
-.recipe button:disabled{background:#242b21;border-color:rgba(239,231,211,.2);color:var(--mut)}
-.recipe button.pressed{transform:scale(.97);filter:brightness(1.3)}
-/* peta */
-#mapTools{display:flex;gap:8px;align-items:center}
-#mapTools button{position:relative;width:40px;height:40px;border-radius:50%;border:1px solid rgba(239,231,211,.35);background:#242b21;font-size:18px;font-weight:900;display:flex;align-items:center;justify-content:center}
+#bagDetail .acts button{position:relative;padding:13px;border-radius:4px;background:#232b1e;border:1px dashed rgba(219,205,164,.55);color:var(--bone);font-weight:900;letter-spacing:2.5px;font-size:12px;box-shadow:0 4px 0 rgba(0,0,0,.45)}
+#bagDetail .acts button.primary{background:linear-gradient(180deg,#c04a36,#8c2b20);border:1px solid rgba(255,200,180,.55);color:#fff}
+#bagDetail .acts button.pressed{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.45);filter:brightness(1.25)}
+.emptyNote{grid-column:1/-1;text-align:center;color:#c4cda9;font-size:13px;padding:30px 0;line-height:1.7}
+/* peta dipegang seperti map di Minecraft: kertas rendah di tengah bawah,
+   dunia terlihat di sekelilingnya, pemain tetap bisa jalan & menoleh */
+#heldMap{position:absolute;left:50%;bottom:-5vh;width:min(57vw,590px);height:min(60vh,440px);z-index:2;pointer-events:none;transform:translateX(-50%) perspective(720px) rotateX(17deg) rotateZ(-1.1deg);transform-origin:50% 100%;filter:drop-shadow(0 -8px 26px rgba(0,0,0,.55));animation:mapUp .24s ease-out}
+@keyframes mapUp{from{transform:translateX(-50%) translateY(46%) perspective(720px) rotateX(30deg) rotateZ(-2deg);opacity:.4}to{transform:translateX(-50%) perspective(720px) rotateX(17deg) rotateZ(-1.1deg);opacity:1}}
+#heldMap .paper{position:absolute;inset:0;background:#e6dcc0;clip-path:polygon(1.2% 2.5%,24% .6%,49% 2%,74% .4%,98.6% 2.2%,99.4% 38%,98.2% 72%,99.2% 97.5%,72% 99.2%,45% 98.1%,20% 99.4%,.8% 97.8%,1.6% 64%,.5% 30%);box-shadow:inset 0 0 60px rgba(120,92,48,.35)}
+#heldMap .paper:before{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(90deg,transparent 32.8%,rgba(110,84,44,.20) 33.2%,transparent 33.7%,transparent 66.1%,rgba(110,84,44,.20) 66.5%,transparent 67%),linear-gradient(0deg,transparent 49.4%,rgba(110,84,44,.16) 49.8%,transparent 50.3%),radial-gradient(rgba(110,84,44,.16) .7px,transparent .8px);background-size:auto,auto,6px 6px}
+#heldMap .paper:after{content:"";position:absolute;inset:9px;z-index:2;pointer-events:none;border:1.5px solid rgba(102,78,42,.55);outline:1px solid rgba(102,78,42,.28);outline-offset:3px}
+#bigmap{position:absolute;inset:0;width:100%;height:100%;display:block}
+.mapStamp{position:absolute;top:16px;left:20px;z-index:3;transform:rotate(-3deg);border:2px solid rgba(140,43,32,.75);color:#8c2b20;padding:3px 9px;font-family:Georgia,serif;font-weight:900;letter-spacing:3px;font-size:13px;background:rgba(240,231,205,.55)}
+.mapRose{position:absolute;top:14px;right:18px;z-index:3;width:44px;height:44px;border-radius:50%;border:1.5px solid rgba(102,78,42,.7);color:#5d4a28;background:rgba(240,231,205,.5);display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-weight:900;font-size:15px}
+.mapRose:before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px dashed rgba(102,78,42,.5)}
+.mapHint{position:absolute;left:50%;bottom:15px;transform:translateX(-50%);z-index:3;font-size:9.5px;font-weight:800;letter-spacing:2px;color:rgba(80,60,32,.85);white-space:nowrap}
+#mapTools{position:absolute;right:16px;bottom:34px;z-index:4;display:flex;flex-direction:column;gap:7px;pointer-events:auto}
+#mapTools button{position:relative;width:38px;height:38px;border-radius:50%;border:1.5px solid rgba(102,78,42,.75);background:rgba(240,231,205,.88);color:#4c3a1e;font-size:19px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(60,44,18,.35)}
 #mapTools button:after{content:"";position:absolute;inset:-6px}
-#mapTools button.pressed{background:var(--red)}
-#bigmap{width:100%;height:min(58vh,500px);background:#20291d;border:1px solid rgba(239,231,211,.3);border-radius:14px;touch-action:none}
-.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:11px;color:var(--bone2);letter-spacing:.5px}
-.legend span{display:flex;align-items:center;gap:6px}
-.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
-.legend .dot{border-radius:50%}
+#mapTools button.pressed{background:#b3402f;color:#fff}
 /* pengaturan / jeda / bantuan */
 .setRow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:13px 2px;border-bottom:1px solid rgba(239,231,211,.14);font-size:14px}
 .setRow small{display:block;color:var(--mut);font-size:11px;margin-top:2px;line-height:1.45}
@@ -168,8 +183,8 @@ input[type=checkbox]{accent-color:var(--red2);width:24px;height:24px}
 #loadBar i{display:block;height:100%;width:35%;background:var(--red2);border-radius:99px}
 #loading .s{font-size:11px;color:var(--mut);letter-spacing:3px}
 @media (max-height:430px){
- #bars{bottom:138px;width:158px}#mapWrap{width:88px;height:88px}#minimap{width:88px;height:88px}
- #fps{top:108px}#weapon{bottom:152px}#objective{top:76px;font-size:11px;padding:6px 11px}
+ #bars{bottom:138px;width:158px}
+ #heldMap{height:54vh}#weapon{bottom:152px}#objective{top:76px;font-size:11px;padding:6px 11px}
  #menu h1{font-size:min(11vw,58px)}#menu .sub{margin:9px 0 13px;font-size:12.5px}
  .mbtn{padding:10px 14px 10px 18px;font-size:14px}
  #bagGrid{max-height:48vh}.card{padding:14px 16px}
@@ -215,7 +230,7 @@ input[type=checkbox]{accent-color:var(--red2);width:24px;height:24px}
     </g>
   </svg>
   <div id="menuShade"></div><div id="menuGrain"></div>
-  <div id="ver"><b>v</b>1.2</div>
+  <div id="ver"><b>v</b>1.3</div>
   <div id="menuIn">
     <div class="kicker">SURVIVAL ZOMBIE &middot; KOTA MATI</div>
     <h1>NO<br>TOMORROW<span>'S</span></h1>
@@ -236,13 +251,11 @@ input[type=checkbox]{accent-color:var(--red2);width:24px;height:24px}
   <div class="topbtns">
     <button id="btnPause"><svg class="ic" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>JEDA</button>
     <button id="btnBag"><svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2M9 14h6v4H9z"/></svg>TAS</button>
-    <button id="btnCraft"><svg class="ic" viewBox="0 0 24 24"><path d="M14 5l5 5M11 8l5 5-7.5 7.5a2.1 2.1 0 0 1-3-3z"/><path d="M13 4l7 7-3 1-5-5z"/></svg>CRAFT</button>
     <button id="btnMap"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>PETA</button>
   </div>
   <div id="clock"><div class="t" id="clockT">08:00</div><div class="d" id="clockD">HARI 1</div></div>
   <div id="compass"><div id="compassStrip"></div></div>
   <div id="objective" class="hidden"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg><span id="objectiveTxt"></span></div>
-  <div id="mapWrap"><canvas id="minimap" width="224" height="224"></canvas><div class="n">U</div></div>
   <div id="fps"></div>
   <div id="bars">
     <div class="bar" id="barHp"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20s-7-4.6-9.3-9A5.2 5.2 0 0 1 12 6.4 5.2 5.2 0 0 1 21.3 11C19 15.4 12 20 12 20z"/></svg><div class="tr"><i></i></div></div>
@@ -264,33 +277,24 @@ input[type=checkbox]{accent-color:var(--red2);width:24px;height:24px}
     <button class="tbtn big" id="tbAttack"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20L16.5 7.5M14 4l6 6-3.5 1L15 7.5zM4 14l6 6"/></svg>SERANG</button>
     <button class="tbtn" id="tbWeapon"><svg class="ic" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5M20 12a8 8 0 0 1-14 5M18 3v4h-4M6 21v-4h4"/></svg>SENJATA</button>
   </div>
+  <div id="heldMap" class="hidden"><div class="paper">
+    <canvas id="bigmap" width="760" height="560"></canvas>
+    <div class="mapStamp">PETA KOTA</div><div class="mapRose">U</div>
+    <div id="mapTools"><button id="mapIn">+</button><button id="mapOut">−</button></div>
+    <div class="mapHint">TEKAN PETA LAGI UNTUK MENURUNKAN</div>
+  </div></div>
 </div>
 
-<div id="panelBag" class="panel hidden"><div class="card">
-  <div class="cardHead"><h2>TAS</h2><div class="hint" id="bagHint"></div></div>
-  <div id="bagBody"><div id="bagGrid"></div><div id="bagDetail"></div></div>
-  <div class="closeRow"><button data-close>TUTUP</button></div>
-</div></div>
-
-<div id="panelCraft" class="panel hidden"><div class="card">
-  <div class="cardHead"><h2>CRAFT &amp; BANGUN</h2><div class="hint">Barikade, api unggun, dan peti dibangun di depanmu dan tersimpan di dunia.</div></div>
-  <div id="craftList"></div>
-  <div class="closeRow"><button data-close>TUTUP</button></div>
-</div></div>
-
-<div id="panelMap" class="panel hidden"><div class="card">
-  <div class="cardHead"><h2>PETA KOTA</h2><div class="hint">Peta kertas kota — geser untuk melihat-lihat, tombol + / − untuk zoom. Dunia tetap berjalan.</div>
-    <div id="mapTools" style="margin-left:auto"><button id="mapOut">−</button><button id="mapCenter"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button id="mapIn">+</button></div></div>
-  <canvas id="bigmap" width="1040" height="680"></canvas>
-  <div class="legend">
-    <span><i class="dot" style="background:#fff"></i>Kamu</span>
-    <span><i style="background:#d8c9a0"></i>Bangunan penting</span>
-    <span><i style="background:#77815f"></i>Perumahan</span>
-    <span><i style="background:#3d5a3a"></i>Hutan / taman</span>
-    <span><i style="background:#e8e2d4"></i>Jalan</span>
+<div id="panelBag" class="panel hidden"><div class="card bagCard"><div class="bagIn">
+  <span class="bagTag">FIELD KIT &middot; KOTA MATI</span>
+  <div class="bagHead"><h2>RANSEL</h2><div class="hint" id="bagHint"></div></div>
+  <div id="bagLoad"><div class="lr"><span>BEBAN</span><span id="bagLoadTxt"></span></div><div class="tr"><i id="bagLoadFill"></i></div></div>
+  <div id="bagCats">
+    <button data-cat="semua" class="on">SEMUA</button><button data-cat="makanan">MAKANAN</button><button data-cat="medis">MEDIS</button><button data-cat="alat">ALAT</button><button data-cat="senjata">SENJATA</button><button data-cat="bahan">BAHAN</button>
   </div>
-  <div class="closeRow"><button data-close>TUTUP</button></div>
-</div></div>
+  <div id="bagBody"><div id="bagGrid"></div><div id="bagDetail"></div></div>
+  <div class="closeRow"><button data-close>TUTUP RANSEL</button></div>
+</div></div></div>
 
 <div id="panelPause" class="panel hidden"><div class="card" style="width:min(440px,96vw)">
   <div class="cardHead"><h2>JEDA</h2><div class="hint" id="pauseHint"></div></div>
@@ -317,9 +321,9 @@ input[type=checkbox]{accent-color:var(--red2);width:24px;height:24px}
   <div class="cardHead"><h2>CARA MAIN</h2><div class="hint">First person — kamu melihat dari mata penyintasnya.</div></div>
   <div class="helpTxt">
   <p><b>Sentuh:</b> joystick kiri untuk jalan, geser layar untuk menoleh. AKSI untuk geledah / masuk mobil / tidur (arahkan pandangan ke bendanya). SERANG untuk memukul atau menembak ke tengah layar. LARI dan JONGKOK bisa di-toggle. Semua bisa ditekan bersamaan.</p>
-  <p><b>Keyboard:</b> WASD jalan, mouse drag menoleh, Shift lari, C jongkok, E aksi, F serang, R ganti senjata, Tab tas, M peta, Esc jeda.</p>
-  <p><b>Gamepad:</b> stick kiri jalan, stick kanan menoleh, A aksi, X serang, B tahan lari, Y tas, LB senter, RB ganti senjata.</p>
-  <p>Fase uji coba ini zombie sedang dimatikan dulu — fokus jelajah, loot, dan bangun. Geledah container butuh waktu. Membuka TAS, CRAFT, dan PETA tidak menjeda dunia. Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata). Tidur di kasur memajukan waktu sampai pagi. Mobil butuh bensin; pandanganmu dari kursi pengemudi.</p>
+  <p><b>Keyboard:</b> WASD jalan, mouse drag menoleh, Shift lari, C jongkok, E aksi, F serang, R ganti senjata, Tab tas, M pegang/turunkan peta, Esc jeda.</p>
+  <p><b>Gamepad:</b> stick kiri jalan, stick kanan menoleh, A aksi, X serang, B tahan lari, Y tas, Back peta, LB senter, RB ganti senjata.</p>
+  <p>Fase uji coba ini zombie sedang dimatikan dulu — fokus jelajah dan loot. Geledah container butuh waktu. Membuka TAS tidak menjeda dunia, dan PETA dipegang seperti map kertas: kamu tetap bisa berjalan sambil melihatnya. Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata). Tidur di kasur memajukan waktu sampai pagi. Mobil butuh bensin; pandanganmu dari kursi pengemudi.</p>
   </div>
   <div class="closeRow"><button data-close>MENGERTI</button></div>
 </div></div>

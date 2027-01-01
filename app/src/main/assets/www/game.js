@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.2 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.3 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -23,11 +23,11 @@ const ITEMS={
  perban:{n:"Perban",w:.1,use:"bandage",d:"Menghentikan pendarahan"},
  obat:{n:"Obat Pereda Nyeri",w:.1,use:"pain",d:"Mengurangi rasa sakit"},
  antibiotik:{n:"Antibiotik",w:.1,use:"antibio",d:"Melawan infeksi"},
- kain:{n:"Kain",w:.1,d:"Bahan craft perban"},
- kayu:{n:"Kayu",w:1.2,d:"Bahan craft & bangunan"},
+ kain:{n:"Kain",w:.1,d:"Bahan perban dan ikatan"},
+ kayu:{n:"Kayu",w:1.2,d:"Bahan bangunan"},
  papan:{n:"Papan",w:1.6,d:"Untuk barikade"},
  paku:{n:"Paku (kotak)",w:.3,d:"Untuk barikade & peti"},
- palu:{n:"Palu",w:.8,weapon:{dmg:16,range:1.9,cd:.55,noise:6},d:"Senjata + alat bangun"},
+ palu:{n:"Palu",w:.8,weapon:{dmg:16,range:1.9,cd:.55,noise:6},d:"Senjata tumpul dan alat"},
  bat:{n:"Tongkat Bisbol",w:1,weapon:{dmg:24,range:2.1,cd:.6,noise:7},d:"Senjata melee"},
  kapak:{n:"Kapak",w:1.6,weapon:{dmg:38,range:2,cd:.8,noise:8},d:"Senjata melee berat"},
  pisau:{n:"Pisau Dapur",w:.3,weapon:{dmg:18,range:1.6,cd:.38,noise:3},d:"Cepat dan senyap"},
@@ -936,8 +936,7 @@ function pressable(el,onDown,onUp){
  pressable($("tbWeapon"),()=>cycleWeapon());
  pressable($("btnPause"),()=>togglePanel("panelPause"));
  pressable($("btnBag"),()=>togglePanel("panelBag"));
- pressable($("btnCraft"),()=>togglePanel("panelCraft"));
- pressable($("btnMap"),()=>togglePanel("panelMap"));
+  pressable($("btnMap"),()=>toggleHeldMap());
  /* tombol menu/panel: visual seketika, aksi tetap click agar tidak dobel */
  document.querySelectorAll(".mbtn,.closeRow button,#mapTools button").forEach(b=>{
   b.addEventListener("pointerdown",e=>{ensureAudio();b.classList.add("pressed");
@@ -953,7 +952,7 @@ function pressable(el,onDown,onUp){
   if(e.code==="KeyC"&&G){G.p.crouch=!G.p.crouch;$("tbCrouch").classList.toggle("on",G.p.crouch);}
   if(e.code==="KeyL")toggleLight();
   if(e.code==="Tab"){e.preventDefault();togglePanel("panelBag");}
-  if(e.code==="KeyM")togglePanel("panelMap");
+  if(e.code==="KeyM")toggleHeldMap();
   if(e.code==="Escape")togglePanel("panelPause");
  });
  addEventListener("keyup",e=>input.keys[e.code]=false);
@@ -1400,14 +1399,14 @@ const OBJECTIVES=[
  "Geledah dapur dan kulkas rumah ini (tombol AKSI).",
  "Cari senjata: lemari pakaian, garasi, atau rumah tetangga.",
  "Keluar rumah. Jelajahi kota — supermarket & kantor polisi penuh loot.",
- "Bangun barikade atau api unggun dari menu CRAFT sebelum malam.",
+ "Cari tempat aman dan persediaan sebelum malam. Buka PETA untuk orientasi.",
  ""];
 function checkObjective(){
  if(!G)return;
  if(G.objective===0&&G.inv.length>=2)G.objective=1;
  if(G.objective===1&&G.inv.some(i=>ITEMS[i.id].weapon))G.objective=2;
  if(G.objective===2&&Math.hypot(G.p.x-32,G.p.z-32)>70)G.objective=3;
- if(G.objective===3&&G.placed.length>=1)G.objective=4;
+ if(G.objective===3&&G.inv.length>=6)G.objective=4;
  const el=$("objective"),txt=OBJECTIVES[G.objective];
  if(txt){$("objectiveTxt").textContent=txt;el.classList.remove("hidden")}
  else el.classList.add("hidden");
@@ -1415,6 +1414,20 @@ function checkObjective(){
 
 /* ikon garis SVG per item */
 const ICON_PATHS={
+ kaleng:'<path d="M7 5h10v15H7zM7 9h10M7 16h10M10 5c1 1.4 3 1.4 4 0"/>',
+ roti:'<path d="M4 10a4 4 0 0 1 3-4h10a4 4 0 0 1 3 4c0 1.8-1.2 3-3 3.4V19H7v-5.6C5.2 13 4 11.8 4 10zM9 9l2 2M14 9l2 2"/>',
+ daging:'<path d="M15 4a6 6 0 1 1-6 9.5L5 17.5a2.4 2.4 0 1 0 3.4 3.4L12.5 17A6 6 0 0 0 15 4z"/><circle cx="15" cy="10" r="2.4"/>',
+ coklat:'<path d="M6 4h12v16H6zM6 9h12M6 14h12M12 4v16"/>',
+ air:'<path d="M10 3h4v3l1.6 3.2V20H8.4V9.2L10 6zM8.4 14h7.2M10 3h4"/>',
+ soda:'<path d="M8 5h8l1 3v12H7V8zM7 12h10M10 5h4"/>',
+ kopi:'<path d="M6 9h11v10H6zM17 11h2.5a2.5 2.5 0 0 1 0 5H17M9 3c0 2-2 2.4-2 4M13.5 3c0 2-2 2.4-2 4"/>',
+ perban:'<circle cx="9" cy="12" r="6"/><circle cx="9" cy="12" r="2.2"/><path d="M13.5 8.5L21 6v7l-6.2 1.6"/>',
+ obat:'<path d="M5 19l9.5-9.5a3.5 3.5 0 1 1 5 5L10 24z" transform="translate(0,-3)"/><path d="M10.5 10.5l4 4"/>',
+ antibiotik:'<path d="M9 3h6v4h-6zM8 7h8v14H8zM8 12h8M12 14v4M10 16h4"/>',
+ papan:'<path d="M3 8h18M3 13h18M3 18h18M7 8v5M16 13v5M11 8v5"/>',
+ paku:'<path d="M7 4l4 13M5 4h5M14 4l3 12M12.5 4h4.5M7 17l-1.5 3M17 16l-1 3"/>',
+ palu:'<path d="M13 11L5 19M11 4h8l2 5-5 2-3-3-4 2-2-4z"/>',
+ rokok:'<path d="M5 20V8l7-4v16zM12 4l7 4v12h-7M5 13h14"/>',
  food:'<path d="M7 8h10v12H7zM7 12h10M10 8V5h4v3"/>',
  drink:'<path d="M10 3h4v4l1.5 3v11h-7V10L10 7zM8.5 14h7"/>',
  med:'<path d="M12 4v16M4 12h16"/><rect x="4" y="4" width="16" height="16" rx="3"/>',
@@ -1435,36 +1448,34 @@ const ICON_PATHS={
  wall:'<path d="M4 5h16M4 12h16M4 19h16M9 5v7M15 12v7M9 12v7"/>',
  item:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'};
 function itemIcon(id){
- let k="item";const d=ITEMS[id];
- if(d&&d.weapon)k=id==="pistol"?"gun":id==="kapak"?"axe":id==="pisau"?"knife":id==="bat"?"bat":"tool";
- else if(id==="peluru")k="ammo";
- else if(id==="baterai")k="battery";
- else if(id==="senter")k="light";
- else if(id==="ransel")k="bag";
- else if(id==="bensin")k="fuel";
- else if(id==="kain")k="cloth";
- else if(id==="kayu"||id==="papan")k="wood";
- else if(id==="paku"||id==="palu")k="tool";
- else if(d&&d.use==="food")k="food";
- else if(d&&(d.use==="water"||d.use==="coffee"))k="drink";
- else if(d&&(d.use==="bandage"||d.use==="pain"||d.use==="antibio"))k="med";
- return '<svg class="ic" viewBox="0 0 24 24">'+ICON_PATHS[k]+'</svg>';
+ const direct={kaleng:"kaleng",roti:"roti",daging:"daging",coklat:"coklat",air:"air",
+  soda:"soda",kopi:"kopi",perban:"perban",obat:"obat",antibiotik:"antibiotik",
+  kain:"cloth",kayu:"wood",papan:"papan",paku:"paku",palu:"palu",bat:"bat",
+  kapak:"axe",pisau:"knife",pistol:"gun",peluru:"ammo",baterai:"battery",
+  senter:"light",ransel:"bag",bensin:"fuel",rokok:"rokok"};
+ return '<svg class="ic" viewBox="0 0 24 24">'+ICON_PATHS[direct[id]||"item"]+'</svg>';
+}
+function itemCat(id){
+ const d=ITEMS[id];if(!d)return"bahan";
+ if(d.weapon)return"senjata";
+ if(d.use==="food"||d.use==="water"||d.use==="coffee")return"makanan";
+ if(["perban","obat","antibiotik","rokok"].includes(id))return"medis";
+ if(["palu","senter","baterai","ransel","bensin","peluru"].includes(id))return"alat";
+ return"bahan";
 }
 /* ---------------- HUD / PETA ---------------- */
-let hudT=0,miniT=0;
+let hudT=0,miniT=0,mapT=0;
 function updateHud(dt){
- hudT-=dt;miniT-=dt;
- if(miniT<=0){miniT=.45;drawMinimap();}
+ hudT-=dt;mapT-=dt;
+ if(heldMap&&mapT<=0){mapT=.16;drawHeldMap();}
  if(hudT>0)return;hudT=.22;
  const p=G.p;
  const set=(id,v)=>{const el=$(id);el.querySelector("i").style.width=clamp(v,0,100)+"%";
   el.classList.toggle("low",v<24);};
  set("barHp",p.hp);set("barFood",p.food);set("barWater",p.water);set("barStam",p.stam);
  invWeight();
- const hh=Math.floor(G.time),mm=Math.floor((G.time-hh)*60),
-  ss=Math.floor(((G.time-hh)*60-mm)*60);
- $("clockT").textContent=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+
-  ":"+String(ss).padStart(2,"0");
+ const hh=Math.floor(G.time)%24,mm=Math.floor((G.time-Math.floor(G.time))*60);
+ $("clockT").textContent=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0");
  $("clockD").textContent="HARI "+G.day+(G.rain>.3?" · HUJAN":"");
  const st=[];
  if(p.bleed>0)st.push("BERDARAH");
@@ -1546,17 +1557,22 @@ function drawBigMap(){
   mapView.scale=Math.min(W,H)/560;}
  const scale=mapView.scale;
  const X=x=>W/2+(x-mapView.x)*scale,Y=z=>H/2+(z-mapView.z)*scale;
- c.fillStyle="#222c1e";c.fillRect(0,0,W,H);
+ const PAPER={commercial:"#c9b586",forest:"#7d9b6a",park:"#8fae77",
+  parking:"#b3aa97",houses:"#a7af88",spawn:"#b2b79b"};
+ c.fillStyle="#e3d7b8";c.fillRect(0,0,W,H);
+ c.fillStyle="rgba(120,92,48,.08)";
+ for(let i=0;i<26;i++){const gx=hash(i,7)*W,gy=hash(3,i)*H;
+  c.beginPath();c.arc(gx,gy,14+hash(i,i)*44,0,7);c.fill();}
  const bx0=Math.floor((mapView.x-W/2/scale)/BLOCK)-1,bx1=Math.floor((mapView.x+W/2/scale)/BLOCK)+1;
  const bz0=Math.floor((mapView.z-H/2/scale)/BLOCK)-1,bz1=Math.floor((mapView.z+H/2/scale)/BLOCK)+1;
  const labels=[];
  for(let bx=bx0;bx<=bx1;bx++)for(let bz=bz0;bz<=bz1;bz++){
   if(Math.abs(bx)>14||Math.abs(bz)>14)continue;
   const info=blockInfo(bx,bz);
-  c.fillStyle=MAP_COL[info.type]||"#77815f";
+  c.fillStyle=PAPER[info.type]||"#a7af88";
   const w=(info.type==="commercial"?42:info.type==="forest"||info.type==="park"?54:36)*scale;
   blobBlock(c,X(info.cx),Y(info.cz),w,bx,bz);
-  if(info.type==="forest"||info.type==="park"){c.fillStyle="rgba(24,44,24,.5)";
+  if(info.type==="forest"||info.type==="park"){c.fillStyle="rgba(46,74,42,.5)";
    for(let i=0;i<6;i++){const a=hash(bx,bz,i)*6.28,r2=w*(.14+hash(bx,bz,i+9)*.3);
     c.beginPath();c.arc(X(info.cx)+Math.cos(a)*r2,Y(info.cz)+Math.sin(a)*r2,Math.max(2.4,w*.07),0,7);c.fill();}}
   if(info.type==="commercial"&&info.com)
@@ -1564,23 +1580,23 @@ function drawBigMap(){
     pri:["polisi","klinik","supermarket","pom"].includes(info.com.t)?0:1,
     d:Math.hypot(info.cx-mapView.x,info.cz-mapView.z)});
  }
- /* jalan: lebar bervariasi + dua jalan raya miring melintasi kota */
- c.strokeStyle="#e8e2d4";c.lineCap="round";
+ /* jalan kertas: lebar bervariasi + dua jalan raya miring melintasi kota */
+ c.strokeStyle="#f6efdc";c.lineCap="round";
  for(let i=bx0;i<=bx1+1;i++){c.lineWidth=Math.max(2.2,ROAD*scale*(i%4===0?1.35:.82));c.globalAlpha=.94;
   c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();}
  for(let i=bz0;i<=bz1+1;i++){c.lineWidth=Math.max(2.2,ROAD*scale*(i%4===0?1.35:.82));
   c.beginPath();c.moveTo(0,Y(i*BLOCK));c.lineTo(W,Y(i*BLOCK));c.stroke();}
- c.globalAlpha=.9;c.lineWidth=Math.max(3,ROAD*scale*1.15);c.strokeStyle="#efe6ce";
+ c.globalAlpha=.9;c.lineWidth=Math.max(3,ROAD*scale*1.15);c.strokeStyle="#f9f2df";
  c.beginPath();c.moveTo(X(-760),Y(560));c.quadraticCurveTo(X(-80),Y(60),X(760),Y(-520));c.stroke();
  c.beginPath();c.moveTo(X(-620),Y(-640));c.quadraticCurveTo(X(40),Y(-40),X(680),Y(600));c.stroke();
- c.strokeStyle="#e8e2d4";
- c.globalAlpha=.45;c.strokeStyle="#a89468";c.lineWidth=1.4;c.setLineDash([9,9]);
+ c.strokeStyle="#f6efdc";
+ c.globalAlpha=.55;c.strokeStyle="#a89468";c.lineWidth=1.4;c.setLineDash([9,9]);
  for(let i=bx0;i<=bx1+1;i++){c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();}
  for(let i=bz0;i<=bz1+1;i++){c.beginPath();c.moveTo(0,Y(i*BLOCK));c.lineTo(W,Y(i*BLOCK));c.stroke();}
  c.setLineDash([]);c.globalAlpha=1;
  /* nama distrik samar */
- c.fillStyle="rgba(239,231,211,.34)";c.textAlign="center";
- c.font="800 "+Math.max(15,26*scale*2.2)+"px Georgia";
+ c.fillStyle="rgba(96,74,40,.42)";c.textAlign="center";
+ c.font="italic 700 "+Math.max(14,24*scale*2.2)+"px Georgia";
  const dn=[["PUSAT KOTA",0,-190],["KAWASAN CIVIC",0,-470],["INDUSTRI",470,-60],
   ["PERUMAHAN",-330,330],["PINGGIRAN",0,640]];
  for(const[t,x,z]of dn){const sx=X(x),sy=Y(z);
@@ -1588,18 +1604,18 @@ function drawBigMap(){
  /* ikon + label bangunan penting, anti tumpang tindih */
  labels.sort((a,b)=>a.pri-b.pri||a.d-b.d);
  const placed=[];
- c.font="800 15px Arial";
+ c.font="800 13px Arial";
  for(const L of labels){
   if(L.x<30||L.x>W-30||L.y<24||L.y>H-24)continue;
-  if(scale<.85&&L.pri>0)continue; // zoom jauh: hanya bangunan terpenting berlabel
+  if(scale<.62&&L.pri>0)continue; // zoom jauh: hanya bangunan terpenting berlabel
   c.fillStyle="#8c2b20";c.beginPath();c.arc(L.x,L.y,7,0,7);c.fill();
   c.fillStyle="#f2ecdc";c.beginPath();c.arc(L.x,L.y,3,0,7);c.fill();
   const tw=c.measureText(L.n).width+14;
   const box={x:L.x-tw/2,y:L.y-30,w:tw,h:19};
   if(placed.some(b=>box.x<b.x+b.w&&box.x+box.w>b.x&&box.y<b.y+b.h&&box.y+box.h>b.y))continue;
   placed.push(box);
-  c.fillStyle="rgba(13,17,13,.82)";rr(c,box.x,box.y,box.w,box.h,6);c.fill();
-  c.fillStyle="#f2ecdc";c.textAlign="center";c.fillText(L.n,L.x,L.y-16);
+  c.fillStyle="rgba(52,40,22,.88)";rr(c,box.x,box.y,box.w,box.h,5);c.fill();
+  c.fillStyle="#f6efdc";c.textAlign="center";c.fillText(L.n,L.x,L.y-16);
  }
  /* zombie dekat + pemain berarah */
  c.fillStyle="#d95d43";
@@ -1611,40 +1627,45 @@ function drawBigMap(){
  c.fillStyle="#fff";c.strokeStyle="#8c2b20";c.lineWidth=2.6;
  c.beginPath();c.moveTo(0,-13);c.lineTo(8.5,9.5);c.lineTo(0,5);c.lineTo(-8.5,9.5);c.closePath();
  c.fill();c.stroke();c.restore();
- c.fillStyle="#f2ecdc";c.font="900 19px Georgia";c.textAlign="left";
- c.fillText("U ↑",18,32);
 }
-(function(){ /* geser & zoom peta */
- const cv=$("bigmap");let pid=null,lx=0,ly=0;
- cv.addEventListener("pointerdown",e=>{pid=e.pointerId;lx=e.clientX;ly=e.clientY;
-  try{cv.setPointerCapture(pid)}catch(err){}});
- cv.addEventListener("pointermove",e=>{
-  if(e.pointerId!==pid)return;
-  const r=cv.getBoundingClientRect(),k=cv.width/r.width/mapView.scale;
-  mapView.x-=(e.clientX-lx)*k;mapView.z-=(e.clientY-ly)*k;
-  lx=e.clientX;ly=e.clientY;
-  mapView.x=clamp(mapView.x,-WORLD,WORLD);mapView.z=clamp(mapView.z,-WORLD,WORLD);
-  drawBigMap();});
- const end=e=>{if(e.pointerId===pid)pid=null;};
- cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);
- const zoom=f=>{mapView.scale=clamp(mapView.scale*f,.16,3.4);drawBigMap();};
- $("mapIn").onclick=()=>zoom(1.35);
- $("mapOut").onclick=()=>zoom(1/1.35);
- $("mapCenter").onclick=()=>{mapView.x=G.p.x;mapView.z=G.p.z;drawBigMap();};
+let heldMap=false;
+function drawHeldMap(){
+ const cv=$("bigmap"),r=cv.getBoundingClientRect();
+ const w=Math.max(320,Math.round(r.width)),h=Math.max(240,Math.round(r.height));
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
+ mapView.x=G.p.x;mapView.z=G.p.z; // kertas mengikuti posisi pemain, live
+ if(!mapView.scale)mapView.scale=Math.min(w,h)/600;
+ drawBigMap();
+}
+function toggleHeldMap(force){
+ if(!G||G.mode!=="play")return;
+ heldMap=force!==undefined?force:!heldMap;
+ $("heldMap").classList.toggle("hidden",!heldMap);
+ $("btnMap").classList.toggle("on",heldMap);
+ if(heldMap){mapT=0;drawHeldMap();playSound("pickup");}
+}
+(function(){ /* zoom kertas; kertasnya sendiri tembus sentuh agar tetap bisa menoleh */
+ const zoom=f=>{mapView.scale=clamp((mapView.scale||.8)*f,.3,2.8);drawHeldMap();};
+ $("mapIn").addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();
+  $("mapIn").classList.add("pressed");zoom(1.3);});
+ $("mapOut").addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();
+  $("mapOut").classList.add("pressed");zoom(1/1.3);});
+ for(const id of["mapIn","mapOut"]){
+  const off=()=>$(id).classList.remove("pressed");
+  $(id).addEventListener("pointerup",off);$(id).addEventListener("pointercancel",off);}
 })();
 
 /* ---------------- PANEL ---------------- */
 function togglePanel(id){
+ if(id==="panelCraft"||id==="panelMap")return; // craft dihilangkan; peta mode pegang
  if(openPanel===id){closePanels();return}
+ if(heldMap)toggleHeldMap(false);
  const wasPaused=paused;
  closePanels();openPanel=id;
- // hanya JEDA yang menjeda; TAS/CRAFT/PETA overlay in-game, dunia tetap jalan
+ // hanya JEDA yang menjeda; TAS overlay in-game, dunia tetap jalan
  paused=(id==="panelPause")||(wasPaused&&id==="panelSettings");
  $(id).classList.remove("hidden");
  if(id==="panelBag")renderBag();
- if(id==="panelCraft")renderCraft();
- if(id==="panelMap"){mapView.x=G.p.x;mapView.z=G.p.z;
-  const cv=$("bigmap");cv.width=innerWidth;cv.height=innerHeight;drawBigMap();}
  if(id==="panelPause")$("pauseHint").textContent=
   "Hari "+G.day+" · tersimpan otomatis.";
 }
@@ -1656,44 +1677,81 @@ document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",
  closePanels();
  if(G&&G.mode==="menu")$("menu").classList.remove("hidden");
 }));
-window.__ntBack=()=>{if(openPanel)closePanels();
+window.__ntBack=()=>{if(heldMap)toggleHeldMap(false);
+ else if(openPanel)closePanels();
  else if(G&&G.mode==="play")togglePanel("panelPause");};
 function nearCrate(){
  if(!G)return null;
  return G.placed.find(pl=>pl.type==="crate"&&dist2(pl.x,pl.z,G.p.x,G.p.z)<9)||null;
 }
-let bagSel=0;
+let bagSel=0,bagCat="semua";
 function renderBag(){
  updateViewModel();
- const crate=nearCrate();
- $("bagHint").textContent="Berat "+invWeight().toFixed(1)+" / "+G.cap+" kg"+
-  (crate?" · peti di dekatmu, bisa SIMPAN":"");
+ const crate=nearCrate(),wt=invWeight();
+ $("bagHint").textContent="Dunia tetap berjalan selagi ransel terbuka."+
+  (crate?" Peti penyimpanan di dekatmu — barang bisa disimpan.":"");
+ $("bagLoadTxt").textContent=wt.toFixed(1)+" / "+G.cap+" KG";
+ $("bagLoadFill").style.width=clamp(wt/G.cap*100,0,100)+"%";
+ $("bagLoad").classList.toggle("heavy",wt>G.cap*.85);
+ document.querySelectorAll("#bagCats button").forEach(b=>
+  b.classList.toggle("on",b.dataset.cat===bagCat));
  const grid=$("bagGrid"),det=$("bagDetail");
  grid.innerHTML="";det.innerHTML="";
- if(!G.inv.length){
-  grid.innerHTML='<div class="emptyNote">Tas kosong.<br>Geledah dapur, lemari, atau rak toko.</div>';
-  det.innerHTML='<p>Belum ada barang. Arahkan pandangan ke container lalu tekan AKSI.</p>';
+ const shown=G.inv.map((it,idx)=>({it,idx}))
+  .filter(x=>bagCat==="semua"||itemCat(x.it.id)===bagCat);
+ if(!shown.length){
+  grid.innerHTML='<div class="emptyNote">'+(G.inv.length?
+   "Tidak ada barang di kantong ini.":
+   "Ransel kosong.<br>Geledah dapur, lemari, atau rak toko.")+"</div>";
+ }else{
+  if(!shown.some(x=>x.idx===bagSel))bagSel=shown[0].idx;
+  for(const{it,idx}of shown){
+   const def=ITEMS[it.id],slot=document.createElement("button");
+   slot.className="slot"+(idx===bagSel?" sel":"");
+   slot.innerHTML=(G.p.weapon===it.id?'<span class="eq">DIPAKAI</span>':"")+
+    (it.qty>1?'<span class="sq">x'+it.qty+"</span>":"")+
+    itemIcon(it.id)+'<div class="sn">'+def.n+'</div><div class="sw">'+
+    (def.w*it.qty).toFixed(1)+' KG</div>';
+   slot.addEventListener("pointerdown",e=>{e.preventDefault();
+    slot.classList.add("pressed");bagSel=idx;renderBag();});
+   grid.appendChild(slot);
+  }
+  /* kantong kosong pelengkap: ransel terasa fisik, bukan daftar aplikasi */
+  const empties=Math.max(0,12-shown.length);
+  for(let i=0;i<empties;i++){
+   const e=document.createElement("div");e.className="slot empty";
+   e.innerHTML='<svg class="ic" viewBox="0 0 24 24"><path d="M5 8h14M7 8v11h10V8"/></svg><div class="sn">—</div><div class="sw">KOSONG</div>';
+   grid.appendChild(e);
+  }
+ }
+ const p=G.p;
+ const status='<div id="bagBodyStatus">'+
+  [["NYAWA",p.hp,"#d95d43"],["LAPAR",p.food,"#e0aa4e"],
+   ["HAUS",p.water,"#6fa8c8"],["STAMINA",p.stam,"#9db877"]]
+  .map(([n,v,c])=>'<div class="bs"><span style="width:58px">'+n+
+   '</span><div class="tr"><i style="width:'+clamp(v,0,100)+'%;background:'+c+
+   '"></i></div><span>'+Math.round(v)+'</span></div>').join("")+
+  '<div class="bs"><span style="width:58px">LELAH</span><span style="letter-spacing:.5px">'+
+  (p.tired>78?"ngantuk berat — cari kasur":p.tired>50?"mulai lelah":"masih segar")+
+  "</span></div></div>";
+ if(!G.inv.length||!shown.length){
+  det.innerHTML='<div class="patch">'+itemIcon("ransel")+"</div>"+
+   "<h3>"+(G.inv.length?"Kantong kosong":"Ransel kosong")+"</h3><p>"+
+   (G.inv.length?"Pilih kantong lain di atas.":
+    "Arahkan pandangan ke container lalu tekan AKSI untuk menggeledah.")+
+   "</p>"+status;
   return;
  }
- bagSel=clamp(bagSel,0,G.inv.length-1);
- G.inv.forEach((it,idx)=>{
-  const def=ITEMS[it.id],slot=document.createElement("button");
-  slot.className="slot"+(idx===bagSel?" sel":"");
-  slot.innerHTML=(G.p.weapon===it.id?'<span class="eq"></span>':"")+
-   (it.qty>1?'<span class="sq">x'+it.qty+"</span>":"")+
-   itemIcon(it.id)+'<div class="sn">'+def.n+"</div>";
-  slot.addEventListener("pointerdown",e=>{e.preventDefault();
-   slot.classList.add("pressed");bagSel=idx;renderBag();});
-  grid.appendChild(slot);
- });
  const it=G.inv[bagSel],def=ITEMS[it.id];
- let extra="";
- if(def.weapon)extra="Kondisi "+Math.max(0,Math.round(it.dur))+"%"+
-  (def.weapon.gun?" · peluru "+countItem("peluru"):"");
- if(G.p.weapon===it.id)extra+=(extra?" · ":"")+"SEDANG DIPAKAI";
- det.innerHTML='<div class="di">'+itemIcon(it.id)+"</div><h3>"+def.n+
+ const meta=['<span>'+(def.w*it.qty).toFixed(1)+' KG</span>',
+  '<span>'+({makanan:"MAKANAN & MINUMAN",medis:"MEDIS",alat:"ALAT",
+   senjata:"SENJATA",bahan:"BAHAN"}[itemCat(it.id)])+"</span>"];
+ if(def.weapon)meta.push("<span>KONDISI "+Math.max(0,Math.round(it.dur))+"%</span>");
+ if(def.weapon&&def.weapon.gun)meta.push("<span>PELURU "+countItem("peluru")+"</span>");
+ if(G.p.weapon===it.id)meta.push("<span>SEDANG DIPAKAI</span>");
+ det.innerHTML='<div class="patch">'+itemIcon(it.id)+"</div><h3>"+def.n+
   (it.qty>1?" x"+it.qty:"")+"</h3><p>"+def.d+"</p>"+
-  '<div class="meta">'+(def.w*it.qty).toFixed(1)+" KG"+(extra?" · "+extra:"")+"</div>";
+  '<div class="meta">'+meta.join("")+"</div>"+status;
  const acts=document.createElement("div");acts.className="acts";
  const mk=(label,cls,fn)=>{const b=document.createElement("button");
   b.textContent=label;if(cls)b.className=cls;
@@ -1710,6 +1768,12 @@ function renderBag(){
   if(G.p.weapon===id)G.p.weapon=null;});
  det.appendChild(acts);
 }
+document.querySelectorAll("#bagCats button").forEach(b=>{
+ b.addEventListener("pointerdown",e=>{e.preventDefault();ensureAudio();
+  b.classList.add("pressed");bagCat=b.dataset.cat;renderBag();});
+ const off=()=>b.classList.remove("pressed");
+ b.addEventListener("pointerup",off);b.addEventListener("pointercancel",off);
+});
 function useItem(idx){
  const it=G.inv[idx],def=ITEMS[it.id],p=G.p;
  if(!def.use)return;
@@ -1733,7 +1797,7 @@ function useItem(idx){
  if(ok){removeItem(it.id,1);playSound("pickup");}
  toast(msg);saveGame();
 }
-function renderCraft(){
+function renderCraft(){return; // menu craft dihilangkan di v1.3, desain ulang nanti
  const list=$("craftList");list.innerHTML="";
  const icons={perban:"med",api:"fire",barikade:"wall",peti:"crate",tongkat:"bat"};
  for(const r of RECIPES){
@@ -1786,7 +1850,7 @@ function startGame(fromSave){
  updateChunks(G.p.x,G.p.z);processBuildQueue(900);
  rebuildPlaced();updateWeaponHud();checkObjective();invWeight();miniT=0;hudT=0;
  $("menu").classList.add("hidden");$("death").classList.add("hidden");
- $("hud").classList.remove("hidden");closePanels();
+ $("hud").classList.remove("hidden");closePanels();toggleHeldMap(false);
  toast(fromSave?"Selamat datang kembali. Bertahanlah.":"Kamu terbangun di rumah ini. Tangan kosong.",3600);
  saveGame();
 }
@@ -1838,6 +1902,7 @@ function pollGamepad(dt){
  window.__padAttack=btn(2);
  if(btn(1))G.p.run=true;else if(padPrev[1])G.p.run=false; // B tahan = lari
  if(edge(3))togglePanel("panelBag");      // Y
+ if(edge(8))toggleHeldMap();              // Back/Select: pegang peta
  if(edge(4))toggleLight();                // LB
  if(edge(5))cycleWeapon();                // RB
  if(edge(9))togglePanel("panelPause");    // Start
@@ -1897,6 +1962,6 @@ requestAnimationFrame(loop);
 window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  get camYaw(){return camYaw},get camPitch(){return camPitch},
  setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,blockInfo,drawBigMap,drawMinimap,
- renderBag,renderCraft,togglePanel,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
+ renderBag,togglePanel,toggleHeldMap,updateHud,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
- sky,sunDisc,moonDisc,ground,ZOMBIES_ENABLED,get paused(){return paused},get openPanel(){return openPanel}};
+ sky,sunDisc,moonDisc,ground,ZOMBIES_ENABLED,get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap}};
