@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.5 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.6 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -752,32 +752,44 @@ function animateHumanoid(m,phase,speedAmt,crouch,attackT,zombie){
 const playerModel=humanoid(0x4a5d43,0x3a3f4a,0xd9a37e,0x2c2018,false);
 playerModel.g.visible=false; // first person: model pemain tidak ditampilkan
 scene.add(playerModel.g);
-/* viewmodel first-person: hanya senjata, tanpa tangan sama sekali.
-   Tangan kosong = layar bersih selain crosshair. */
+/* viewmodel first-person: TANGAN Blender + senjata, pivot di titik
+   genggam tangan kanan agar ayunan berputar di genggaman. */
+const VM_GRIP=new THREE.Vector3(.155,-.10,-.36);
+const VM_AXIS=new THREE.Vector3(-.18,.89,-.42).normalize(); // arah gagang
 const viewModel=new THREE.Group();
-viewModel.position.set(.34,-.36,-.72);
+viewModel.position.copy(VM_GRIP);
 camera.add(viewModel);
+const handsGroup=new THREE.Group();
+handsGroup.position.copy(VM_GRIP);
+camera.add(handsGroup);
 const VM_WEAPONS={};
 (function(){
  const M=c=>new THREE.MeshLambertMaterial({color:c});
  const box=(parent,w,h,d,c,x,y,z,rx,rz)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));
-  m.position.set(x||0,y||0,z||0);if(rx)m.rotation.x=rx;if(rz)m.rotation.z=rz;parent.add(m);return m;};
+  m.position.set(x||0,y||0,z||0);if(rx)m.rotation.x=rx;if(rz)m.rotation.z=rz;
+  m.frustumCulled=false;parent.add(m);return m;};
+ /* balok memanjang searah gagang senjata (lewat genggaman) */
+ const beam=(parent,len,w,d,c,along)=>{
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,len,d),M(c));
+  m.position.copy(VM_AXIS).multiplyScalar(along);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),VM_AXIS);
+  m.frustumCulled=false;parent.add(m);return m;};
  const mk=id=>{const g=new THREE.Group();g.visible=false;viewModel.add(g);VM_WEAPONS[id]=g;return g;};
- let g=mk("bat"); // tongkat bisbol miring ke depan
- box(g,.055,.62,.055,0x9a7648,0,.16,-.1,.9,.25);box(g,.07,.16,.07,0x6e543a,0,-.12,.08,.9,.25);
+ let g=mk("bat");
+ beam(g,.88,.058,.058,0x9a7648,.20);beam(g,.20,.07,.07,0x6e543a,-.04);
  g=mk("kapak");
- box(g,.045,.58,.045,0x7a6248,0,.1,-.08,.85,.2);
- box(g,.05,.2,.3,0x8d9299,0,.34,-.3,.2);box(g,.055,.26,.1,0xb8bcc0,0,.34,-.44,.2);
+ beam(g,.80,.048,.048,0x7a6248,.14);
+ box(g,.05,.20,.30,0x8d9299,-.10,.42,-.24,.2);
+ box(g,.055,.26,.10,0xb8bcc0,-.10,.42,-.38,.2);
  g=mk("pisau");
- box(g,.035,.16,.05,0x3a3f4a,0,-.05,.02,.7,.15);
- box(g,.012,.3,.07,0xc8ccd0,0,.14,-.12,.7,.15);
+ beam(g,.18,.04,.055,0x3a3f4a,.01);beam(g,.36,.014,.075,0xc8ccd0,.27);
  g=mk("palu");
- box(g,.04,.44,.04,0x9a7648,0,.05,-.05,.85,.2);
- box(g,.07,.11,.24,0x6b6f72,0,.27,-.24,.15);
- g=mk("pistol"); // mengarah ke crosshair
- box(g,.055,.09,.34,0x24282c,0,.03,-.12);
- box(g,.05,.17,.09,0x2e3338,0,-.08,.02,.28);
- box(g,.02,.05,.02,0x111417,0,.1,-.28);
+ beam(g,.56,.042,.042,0x9a7648,.10);
+ box(g,.07,.11,.24,0x6b6f72,-.075,.35,-.20,.15);
+ g=mk("pistol"); // grip di genggaman, slide mengarah ke crosshair
+ box(g,.055,.17,.09,0x2e3338,0,-.03,.01,.30);
+ box(g,.055,.09,.36,0x24282c,0,.145,-.17);
+ box(g,.02,.05,.02,0x111417,0,.21,-.32);
  /* dasbor mobil (pandangan pengemudi) */
  const dash=new THREE.Group();dash.visible=false;camera.add(dash);VM_WEAPONS.__dash=dash;
  const dm=new THREE.Mesh(new THREE.BoxGeometry(1.7,.34,.5),M(0x22261f));
@@ -787,10 +799,61 @@ const VM_WEAPONS={};
  const spoke=new THREE.Mesh(new THREE.BoxGeometry(.4,.045,.03),M(0x2c302a));
  spoke.position.copy(wheel.position);spoke.rotation.x=.5;dash.add(spoke);
 })();
+/* Tangan Blender (GLB tertanam base64). Gagal muat = senjata tetap
+   terlihat tanpa tangan, game tidak crash. */
+let handsReady=false,handsFailed=false,handsMixer=null,handsActions={},handsPose="";
+(function loadHandsModel(){
+ try{
+  if(!THREE.GLTFLoader||!window.HANDS_GLB_B64)throw new Error("loader/aset tidak ada");
+  const bin=atob(window.HANDS_GLB_B64),buf=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+  new THREE.GLTFLoader().parse(buf.buffer,"",gltf=>{
+   const model=gltf.scene;
+   model.position.copy(VM_GRIP).multiplyScalar(-1);
+   model.traverse(o=>{
+    if(o.isMesh||o.isSkinnedMesh){
+     o.frustumCulled=false;o.castShadow=false;o.receiveShadow=false;
+     /* WAJIB material tunggal opak: material array pada geometri
+        tanpa grup = tidak digambar sama sekali (bug zombie v1.5). */
+     const src=Array.isArray(o.material)?o.material[0]:o.material;
+     const c=src.clone();
+     c.transparent=false;c.opacity=1;c.alphaTest=0;c.depthWrite=true;
+     c.side=THREE.DoubleSide;if("roughness"in c)c.roughness=.85;
+     if("metalness"in c)c.metalness=0;
+     o.material=c;
+    }});
+   handsGroup.add(model);
+   handsMixer=new THREE.AnimationMixer(model);
+   for(const clip of gltf.animations||[]){
+    const a=handsMixer.clipAction(clip);
+    if(/swing|recoil/i.test(clip.name)){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;}
+    handsActions[clip.name]=a;
+   }
+   handsReady=true;handsPose="";updateViewModel();
+  },err=>{handsFailed=true;console.warn("Tangan GLB gagal:",err);});
+ }catch(e){handsFailed=true;console.warn("Tangan GLB gagal:",e);}
+})();
+function setHandsPose(name){
+ if(!handsReady||handsPose===name)return;
+ const next=handsActions[name];if(!next)return;
+ const prev=handsActions[handsPose];
+ next.reset();next.setEffectiveWeight(1);next.fadeIn(.18);next.play();
+ if(prev&&prev!==next)prev.fadeOut(.18);
+ handsPose=name;
+}
+function playHandsAttack(gun){
+ if(!handsReady)return;
+ const a=handsActions[gun?"Recoil":"Swing"];if(!a)return;
+ a.reset();a.setEffectiveWeight(1);a.play();
+}
 function updateViewModel(){
  const w=G&&G.p.weapon;
+ const show=!!(G&&G.mode==="play"&&!G.car&&!G.dead&&!heldMap&&!openPanel);
+ viewModel.visible=show;
+ handsGroup.visible=show;
  for(const k in VM_WEAPONS)VM_WEAPONS[k].visible=(k===w);
  if(VM_WEAPONS.__dash)VM_WEAPONS.__dash.visible=!!(G&&G.car);
+ setHandsPose(!w?"Idle":(ITEMS[w].weapon.gun?"Pistol":"Melee"));
 }
 
 /* ---------------- ZOMBIE ---------------- */
@@ -814,6 +877,10 @@ let zombieModelReady=false,zombieModelFailed=false;
   new THREE.GLTFLoader().parse(buf.buffer,"",gltf=>{
    const clips=gltf.animations||[];
    const walkClip=clips.find(c=>/walk/i.test(c.name)),atkClip=clips.find(c=>/attack/i.test(c.name));
+   /* Warna ASLI per material (baseColor GLB kosong karena node Mix
+      Blender tidak diekspor) dikali varian antar zombie. */
+   const BASE={Kulit:0x9aa583,Kemeja:0x4a6a8a,Celana:0x4a4238,Rambut:0x2c2018,
+    Sepatu:0x5a4632,Darah:0x6e1410,Mata:0xd8dcc8,Gelap:0x1a1512};
    const SHIRTS=[0xffffff,0xb8c4d8,0xd8b8a8,0xa8c0a0,0xc8b890,0x9aa8c8,0xd0a0a0];
    const PANTS=[0xffffff,0x8a94a8,0xa89880,0x707a68,0x9898a8];
    const SKINS=[0xffffff,0xd8e0c0,0xc0d0b0,0xe8e0c8];
@@ -823,17 +890,23 @@ let zombieModelReady=false,zombieModelFailed=false;
     clone.traverse(o=>{
      if(o.isMesh||o.isSkinnedMesh){
       o.castShadow=true;o.receiveShadow=false;
-      if(o.geometry&&!o.geometry.boundingSphere)
-       o.geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.9,0),1.35);
-      const mats=Array.isArray(o.material)?o.material:[o.material];
-      o.material=mats.map(mt=>{
-       const c=mt.clone();c.roughness=.9;c.metalness=0;
-       const tint=mt.name==="Kemeja"?SHIRTS[z.idx%SHIRTS.length]
-        :mt.name==="Celana"?PANTS[z.idx%PANTS.length]
-        :mt.name==="Kulit"?SKINS[z.idx%SKINS.length]
-        :mt.name==="Rambut"?HAIRS[z.idx%HAIRS.length]:0xffffff;
-       c.color=new THREE.Color(tint);z.m.mats.push(c);return c;});
-      if(!Array.isArray(o.material)&&o.material.length===1)o.material=o.material[0];
+      o.frustumCulled=false; // skinned: jangan sampai ter-cull salah
+      /* AKAR BUG v1.5 (zombie transparan): material diubah jadi ARRAY,
+         geometri GLB satu primitif tidak punya grup, Three.js lalu
+         tidak menggambar apa pun. WAJIB material tunggal + opak. */
+      const src=Array.isArray(o.material)?o.material[0]:o.material;
+      const c=src.clone();
+      c.transparent=false;c.opacity=1;c.alphaTest=0;c.depthWrite=true;
+      c.side=THREE.DoubleSide;c.vertexColors=false;
+      if("roughness"in c)c.roughness=.9;
+      if("metalness"in c)c.metalness=0;
+      const tint=src.name==="Kemeja"?SHIRTS[z.idx%SHIRTS.length]
+       :src.name==="Celana"?PANTS[z.idx%PANTS.length]
+       :src.name==="Kulit"?SKINS[z.idx%SKINS.length]
+       :src.name==="Rambut"?HAIRS[z.idx%HAIRS.length]:0xffffff;
+      c.color=new THREE.Color(BASE[src.name]||0x8a8a7a)
+       .multiply(new THREE.Color(tint));
+      o.material=c;z.m.mats.push(c);
      }});
     z.m.glb=clone;z.m.g.add(clone);z.m.fallback.g.visible=false;
     z.m.mixer=new THREE.AnimationMixer(clone);
@@ -842,8 +915,12 @@ let zombieModelReady=false,zombieModelFailed=false;
      z.m.atk.setLoop(THREE.LoopOnce,1);z.m.atk.clampWhenFinished=true;}
    }
    zombieModelReady=true;
-  },err=>{zombieModelFailed=true;console.warn("Zombie GLB gagal:",err);});
- }catch(e){zombieModelFailed=true;console.warn("Zombie GLB gagal:",e);}
+  },err=>{zombieModelFailed=true;
+   for(const z of zombies)z.m.fallback.g.visible=true; // fallback kotak terlihat
+   console.warn("Zombie GLB gagal:",err);});
+ }catch(e){zombieModelFailed=true;
+  for(const z of zombies)z.m.fallback.g.visible=true;
+  console.warn("Zombie GLB gagal:",e);}
 })();
 function zombieTargetCount(){
  if(!ZOMBIES_ENABLED||!G)return 0;
@@ -993,6 +1070,7 @@ function rollLoot(type){
    membatalkan karena masing-masing memegang pointerId + setPointerCapture. */
 const input={ix:0,iz:0,keys:{},attackHeld:false};
 let camYaw=Math.PI,camPitch=0,paused=false,openPanel=null;
+let prevCamYaw=Math.PI,prevCamPitch=0,lookSwayX=0,lookSwayY=0;
 function toast(msg,ms){const t=$("toast");t.textContent=msg;t.classList.remove("hidden");
  clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.add("hidden"),ms||2600);}
 /* umpan balik visual seketika + aksi di pointerdown (tanpa delay klik) */
@@ -1211,10 +1289,12 @@ function attack(){
  if(!G||G.mode!=="play"||G.dead||G.car||G.p.atkCd>0)return;
  const p=G.p,w=p.weapon?ITEMS[p.weapon].weapon:{dmg:10,range:1.7,cd:.42,noise:4};
  p.atkCd=w.cd;p.swing=1;
+ if(!w.gun)playHandsAttack(false);
  const fx=Math.sin(p.yaw),fz=Math.cos(p.yaw);
  if(w.gun){
   if(countItem("peluru")<=0){toast("Peluru habis!");playSound("craft");return}
   removeItem("peluru",1);playSound("gun");makeNoise(p.x,p.z,w.noise);
+  playHandsAttack(true);
   let best=null,bestD=1e9;
   for(const z of zombies){if(!z.active||z.dead)continue;
    const dx=z.x-p.x,dz=z.z-p.z,d=Math.hypot(dx,dz);
@@ -1387,10 +1467,25 @@ function updatePlayer(dt){
  const sway=(settings.bob&&moving)?Math.cos(bobT)*.012:0;
  camera.position.set(p.x+rx*sway,eyeH+bob,p.z+rz*sway);
  camera.rotation.set(camPitch,camYaw+Math.PI,0);
- /* viewmodel senjata: ayun saat serang, goyang halus saat jalan */
+ /* viewmodel tangan+senjata: ayun melee / recoil pistol, bob jalan,
+    sway tertinggal halus saat menoleh (tidak mabuk) */
  const sw=p.swing>0?Math.sin((1-p.swing)*Math.PI):0;
- viewModel.rotation.set(-sw*1.15,sw*.35,sw*.5);
- viewModel.position.set(.34+sway*1.4,-.36+bob*.55-sw*.06,-.72-sw*.14);
+ const gun=p.weapon&&ITEMS[p.weapon].weapon.gun;
+ let dyaw=camYaw-prevCamYaw;while(dyaw>Math.PI)dyaw-=Math.PI*2;
+ while(dyaw<-Math.PI)dyaw+=Math.PI*2;
+ lookSwayX+=(clamp(dyaw*1.6,-.09,.09)-lookSwayX)*Math.min(1,dt*9);
+ lookSwayY+=(clamp((camPitch-prevCamPitch)*1.3,-.07,.07)-lookSwayY)*Math.min(1,dt*9);
+ prevCamYaw=camYaw;prevCamPitch=camPitch;
+ const vmRot=gun?[sw*.38+lookSwayY,lookSwayX,sw*.06]
+  :[-sw*1.0+lookSwayY,sw*.3+lookSwayX,sw*.45+lookSwayX*.6];
+ const vmPos=[VM_GRIP.x+sway*1.4+lookSwayX*.35,
+  VM_GRIP.y+bob*.55-(gun?sw*.015:sw*.06)-lookSwayY*.3,
+  VM_GRIP.z+(gun?sw*.055:-sw*.14)];
+ viewModel.rotation.set(vmRot[0],vmRot[1],vmRot[2]);
+ viewModel.position.set(vmPos[0],vmPos[1],vmPos[2]);
+ handsGroup.rotation.copy(viewModel.rotation);
+ handsGroup.position.copy(viewModel.position);
+ if(handsMixer&&handsGroup.visible)handsMixer.update(dt);
 }
 function updateCar(dt,ix,iz){
  const car=G.car,p=G.p;
@@ -1470,7 +1565,10 @@ function updateZombies(dt){
   z.atkCd-=dt;z.hitT=Math.max(0,z.hitT-dt);
   z.groanT-=dt;
   if(z.groanT<=0){z.groanT=5+Math.random()*9;if(d<34)playSound("groan");}
-  if(z.state==="chase"&&d<1.65&&!G.car){
+  /* Pengaman: hanya zombie yang benar-benar terlihat (model termuat
+     atau fallback kotak tampil) yang boleh menyerang & bikin berdarah. */
+  const zVisible=z.m.g.visible&&(zombieModelReady||z.m.fallback.g.visible);
+  if(z.state==="chase"&&d<1.65&&!G.car&&zVisible){
    z.yaw=Math.atan2(p.x-z.x,p.z-z.z);
    if(z.atkCd<=0){z.atkCd=1.05;z.atkAnim=true;hurtPlayer(7+Math.random()*8);}
   }else if(dd>.4){
@@ -1785,6 +1883,7 @@ function toggleHeldMap(force){
  if(!G||G.mode!=="play")return;
  heldMap=force!==undefined?force:!heldMap;
  $("heldMap").classList.toggle("hidden",!heldMap);
+ updateViewModel();
  $("btnMap").classList.toggle("on",heldMap);
  if(heldMap){mapT=0;drawHeldMap();playSound("pickup");}
 }
@@ -1812,10 +1911,12 @@ function togglePanel(id){
  if(id==="panelBag")renderBag();
  if(id==="panelPause")$("pauseHint").textContent=
   "Hari "+G.day+" · tersimpan otomatis.";
+ updateViewModel();
 }
 function closePanels(){
  document.querySelectorAll(".panel").forEach(p=>{if(p.id!=="death")p.classList.add("hidden")});
  openPanel=null;paused=false;
+ if(G&&G.mode==="play")updateViewModel();
 }
 document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>{
  closePanels();
@@ -2108,4 +2209,5 @@ window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,blockInfo,drawBigMap,drawMinimap,
  renderBag,togglePanel,toggleHeldMap,updateHud,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
- sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get zombieModelReady(){return zombieModelReady},get zombieModelFailed(){return zombieModelFailed},get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap}};
+ sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get zombieModelReady(){return zombieModelReady},get zombieModelFailed(){return zombieModelFailed},get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap},
+ handsGroup,get handsReady(){return handsReady},get handsFailed(){return handsFailed},get handsPose(){return handsPose},handsActions:()=>Object.keys(handsActions),updateViewModel,attack:()=>attack()};
