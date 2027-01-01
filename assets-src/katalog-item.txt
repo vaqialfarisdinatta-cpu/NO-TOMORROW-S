@@ -1,0 +1,584 @@
+NO TOMORROW — KATALOG ITEM SURVIVAL
+Daftar awal item untuk game survival dunia terbuka.
+Format: satu item per baris, dikelompokkan berdasarkan kategori.
+Catatan: nama dan variasi dapat disesuaikan dengan sistem crafting game.
+
+=== MAKANAN & BAHAN PANGAN ===
+Apel
+Jeruk
+Pisang
+Pir
+Persik
+Buah beri
+Stroberi
+Blueberry
+Raspberry
+Semangka
+Melon
+Kentang
+Wortel
+Bawang
+Bawang putih
+Kubis
+Selada
+Tomat
+Jagung
+Labu
+Jamur
+Kacang-kacangan
+Beras
+Tepung
+Gula
+Garam
+Merica
+Oat
+Pasta kering
+Mi kering
+Roti
+Biskuit
+Kerupuk
+Sereal
+Kacang kaleng
+Sup kaleng
+Sarden kaleng
+Tuna kaleng
+Kacang polong kaleng
+Jagung kaleng
+Saus tomat
+Selai
+Madu
+Minyak goreng
+Mentega
+Keju
+Susu bubuk
+Susu UHT
+Telur
+Daging mentah
+Daging matang
+Ikan mentah
+Ikan matang
+Daging asap
+Daging kering
+Makanan siap saji
+Cokelat
+Permen
+Keripik
+Makanan hewan
+
+=== MINUMAN & PENYIMPANAN AIR ===
+Botol air
+Botol kosong
+Jeriken air
+Kantong air
+Gelas
+Cangkir
+Panci
+Ketel
+Termos
+Air bersih
+Air hujan
+Air keruh
+Tablet pemurni air
+Filter air
+Saringan air
+
+=== PERTOLONGAN PERTAMA & KESEHATAN UMUM ===
+Kotak P3K
+Perban
+Kain kasa
+Plester luka
+Pita medis
+Antiseptik
+Cairan pembersih luka
+Kompres dingin
+Kompres hangat
+Sarung tangan medis
+Masker medis
+Termometer
+Pinset
+Gunting medis
+Bidai
+Kain segitiga
+Obat pereda nyeri
+Obat alergi
+Obat flu
+Obat batuk
+Obat diare
+Vitamin
+Larutan elektrolit
+Sabun
+Tisu
+Tisu basah
+Hand sanitizer
+Sikat gigi
+Pasta gigi
+
+=== PAKAIAN & PERLINDUNGAN CUACA ===
+Kaos
+Kemeja
+Sweater
+Hoodie
+Jaket
+Jas hujan
+Mantel
+Rompi
+Celana panjang
+Celana pendek
+Celana kerja
+Pakaian dalam
+Kaus kaki
+Sepatu olahraga
+Sepatu bot
+Sandal
+Sarung tangan kain
+Sarung tangan kerja
+Topi
+Topi wol
+Syal
+Masker kain
+Kacamata
+Kacamata pelindung
+Pakaian hangat
+Pakaian tahan air
+Seragam kerja
+
+=== TAS & PERLENGKAPAN BAWAAN ===
+Ransel kecil
+Ransel besar
+Tas selempang
+Tas sekolah
+Tas olahraga
+Tas perkakas
+Tas pendingin
+Kantong kain
+Koper
+Kotak penyimpanan
+Sabuk
+Dompet
+Tempat botol
+Kantong tidur
+Matras gulung
+
+=== PERLENGKAPAN BERTAHAN HIDUP ===
+Tenda kecil
+Tenda keluarga
+Terpal
+Tali
+Paracord
+Selimut
+Kantong tidur
+Senter
+Lampu kepala
+Lentera
+Baterai
+Radio genggam
+Radio darurat
+Peta
+Kompas
+Peluit
+Jam tangan
+Korek api
+Pemantik
+Lilin
+Lampu minyak
+Korek cadangan
+Cermin sinyal
+Payung
+Teropong
+Jaring serangga
+Kelambu
+Kantong sampah
+Ember
+Wadah plastik
+Kotak makan
+Kursi lipat
+Meja lipat
+
+=== PERALATAN & PERKAKAS ===
+Palu
+Obeng
+Obeng plus
+Obeng minus
+Tang
+Tang potong
+Kunci inggris
+Set kunci pas
+Gergaji tangan
+Meteran
+Waterpass
+Pahat
+Kikir
+Kape
+Sekop
+Cangkul
+Garpu taman
+Kapak kerja
+Pisau utilitas
+Gunting
+Jarum
+Benang
+Mesin jahit
+Lem serbaguna
+Lakban
+Isolasi listrik
+Pita perekat
+Klem
+Cat
+Kuas cat
+Rol cat
+Amplas
+Buku catatan
+Pensil
+Spidol
+Penggaris
+
+=== MATERIAL KONSTRUKSI ===
+Kayu gelondongan
+Papan kayu
+Balok kayu
+Ranting
+Kayu bakar
+Serbuk kayu
+Paku
+Sekrup
+Baut
+Mur
+Engsel
+Kunci pintu
+Gagang pintu
+Kawat
+Kawat kasa
+Lembaran logam
+Batang logam
+Pipa logam
+Pelat logam
+Kaca
+Pecahan kaca
+Lembaran plastik
+Pipa PVC
+Semen
+Beton
+Batu bata
+Batu
+Kerikil
+Pasir
+Tanah liat
+Tanah
+Genteng
+Atap seng
+Panel kayu
+Panel dinding
+Pintu
+Jendela
+Kain terpal
+Busa isolasi
+Bahan insulasi
+Aspal
+Cat kayu
+Perekat konstruksi
+
+=== LISTRIK & ELEKTRONIK ===
+Baterai AA
+Baterai AAA
+Baterai besar
+Baterai isi ulang
+Pengisi daya baterai
+Kabel listrik
+Kabel ekstensi
+Kabel tembaga
+Sakelar
+Stopkontak
+Sekring
+Lampu bohlam
+Lampu LED
+Panel surya
+Pengontrol panel surya
+Inverter
+Generator
+Radio
+Televisi
+Walkie-talkie
+Ponsel
+Pengisi daya ponsel
+Laptop
+Komputer
+Kipas angin
+Kulkas
+Freezer
+Power bank
+Multimeter
+Papan sirkuit
+Komponen elektronik
+Motor listrik
+
+=== BAHAN BAKAR & PEMELIHARAAN ===
+Kayu bakar
+Arang
+Briket
+Bahan bakar generator
+Oli mesin
+Cairan pendingin
+Cairan pembersih
+Corong
+Jeriken kosong
+Wadah bahan bakar
+Kain lap
+Sikat kawat
+Gemuk pelumas
+Filter udara
+Filter mesin
+Selang
+Klem selang
+Aki kendaraan
+Kabel jumper
+Ban
+Ban cadangan
+Dongkrak
+Kunci roda
+Pompa ban
+Tambal ban
+Kaca spion
+Lampu kendaraan
+Sabuk mesin
+
+=== PERTANIAN & BERKEBUN ===
+Benih tomat
+Benih kentang
+Benih wortel
+Benih kubis
+Benih jagung
+Benih labu
+Benih selada
+Benih bawang
+Benih stroberi
+Benih bunga
+Pupuk kompos
+Pupuk organik
+Pupuk
+Penyiram tanaman
+Selang taman
+Pot tanaman
+Polybag
+Sekop taman
+Cangkul
+Garpu taman
+Gunting pangkas
+Keranjang panen
+Penyangga tanaman
+Pagar kebun
+Tanah subur
+Kompos
+Mulsa
+Sprayer tanaman
+
+=== MEMANCING & MENGUMPULKAN SUMBER DAYA ===
+Joran pancing
+Senar pancing
+Kail pancing
+Pelampung
+Umpan
+Kotak pancing
+Jaring ikan
+Keranjang
+Kantong kain
+Botol kosong
+Wadah sampel
+Tali
+Perangkap hewan kecil (item game)
+Buku panduan alam
+Panduan tanaman
+
+=== KEBERSIHAN & KEBUTUHAN RUMAH ===
+Sabun batang
+Sabun cair
+Sampo
+Kondisioner
+Sikat gigi
+Pasta gigi
+Deodoran
+Tisu toilet
+Tisu dapur
+Tisu basah
+Handuk
+Spons
+Sikat lantai
+Sapu
+Pengki
+Pel
+Ember
+Detergen
+Pemutih pakaian
+Cairan pencuci piring
+Kantong sampah
+Tempat sampah
+Sarung tangan karet
+Pewangi ruangan
+
+=== MEMASAK & DAPUR ===
+Panci kecil
+Panci besar
+Wajan
+Spatula
+Sendok
+Garpu
+Pisau dapur
+Talenan
+Mangkuk
+Piring
+Gelas
+Cangkir
+Saringan
+Parutan
+Pembuka kaleng
+Pembuka botol
+Korek api
+Kompor portabel
+Tabung gas
+Tungku masak
+Oven
+Panci tekan
+Kotak makan
+Wadah kedap udara
+Botol bumbu
+Rak pengering
+
+=== BUKU, PETA & INFORMASI ===
+Buku keterampilan
+Buku pertolongan pertama
+Buku pertanian
+Buku memasak
+Buku kerajinan
+Buku teknik
+Buku elektronik
+Buku mekanik
+Peta kota
+Peta wilayah
+Atlas
+Buku catatan
+Jurnal
+Pensil
+Pulpen
+Spidol
+Penghapus
+Kertas
+Klip kertas
+Folder dokumen
+Majalah
+Koran
+Panduan bertahan hidup
+Panduan perbaikan rumah
+
+=== MATERIAL KERAJINAN & DAUR ULANG ===
+Kain
+Kain perca
+Kulit
+Kulit sintetis
+Benang
+Tali
+Serat tanaman
+Bulu
+Busa
+Karet
+Plastik
+Botol plastik
+Kaleng kosong
+Kardus
+Kertas bekas
+Kaca bekas
+Logam bekas
+Komponen elektronik bekas
+Perekat
+Resin kerajinan
+Pewarna
+Arang
+Lem
+Paku bekas
+Sekrup bekas
+
+=== HEWAN & HASIL TERNAK ===
+Pakan hewan
+Wadah pakan
+Wadah minum hewan
+Telur
+Susu
+Bulu
+Kulit
+Wol
+Kandang
+Pagar ternak
+Ember susu
+Keranjang telur
+Sikat hewan
+Tali penuntun
+
+=== BARANG BERHARGA & PERDAGANGAN ===
+Uang tunai
+Koin
+Jam tangan
+Perhiasan
+Kalung
+Cincin
+Gelang
+Kamera
+Teropong
+Radio antik
+Barang koleksi
+Kartu pos
+Mainan
+Alat musik
+Rokok palsu sebagai barang dagangan fiksi (opsional)
+Kartu identitas
+Kunci
+Gembok
+
+=== ITEM MISI & UTILITAS ===
+Kunci rumah
+Kunci kendaraan
+Kunci gudang
+Kartu akses
+Kartu identitas
+Catatan berkode
+Surat
+Foto
+Peta bertanda
+Buku harian
+Radio rusak
+Komponen pengganti
+Sekring khusus
+Baterai khusus
+Paket persediaan
+Kotak terkunci
+Dokumen penting
+Token misi
+
+=== SARAN SISTEM ITEM UNTUK NO TOMORROW ===
+Setiap item sebaiknya memiliki:
+- ID unik, misalnya food_apple atau material_wood_plank
+- Nama tampilan
+- Kategori dan subkategori
+- Deskripsi singkat
+- Berat dan ukuran inventaris
+- Kondisi atau daya tahan
+- Tingkat kelangkaan
+- Nilai jual/tukar
+- Status dapat ditumpuk (stackable)
+- Status dapat dimakan/diminum/dipakai
+- Kegunaan crafting
+- Resep atau item yang diperlukan
+- Lokasi loot yang mungkin
+- Tingkat kesegaran untuk makanan
+- Kebutuhan penyimpanan khusus bila ada
+
+Saran kategori loot:
+- Rumah: makanan, pakaian, alat dapur, kebersihan
+- Toko kelontong: makanan, minuman, wadah
+- Toko perkakas: perkakas, material, perlengkapan konstruksi
+- Apotek/klinik: P3K dan perlengkapan kesehatan umum
+- Gudang: material, kontainer, perlengkapan kerja
+- Kebun: benih, pupuk, alat berkebun
+- Bengkel: komponen kendaraan dan perkakas
+- Sekolah/perpustakaan: buku, alat tulis, peta
+- Perkemahan: tenda, matras, lentera, perlengkapan luar ruang
+- Peternakan: pakan, wadah, perlengkapan ternak
+
+Daftar ini adalah katalog desain awal untuk game, bukan salinan database resmi Project Zomboid.

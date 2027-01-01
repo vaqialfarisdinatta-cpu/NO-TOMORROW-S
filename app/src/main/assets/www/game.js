@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.8 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.9 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -40,15 +40,15 @@ const ITEMS={
  rokok:{n:"Rokok",w:.05,use:"pain",d:"Menenangkan, sedikit"},
 };
 const LOOT={
- dapur:[["kaleng",.8],["roti",.6],["air",.6],["pisau",.25],["coklat",.4],["kopi",.3]],
- kulkas:[["daging",.6],["soda",.7],["air",.5],["roti",.4]],
+ dapur:[["air",.6],["pisau",.25],["kopi",.3]],
+ kulkas:[["soda",.7],["air",.5]],
  lemari:[["kain",.7],["perban",.35],["ransel",.18],["bat",.2],["senter",.25]],
  kamar:[["kain",.5],["coklat",.4],["obat",.3],["baterai",.4]],
- rak_toko:[["kaleng",.9],["air",.8],["roti",.7],["soda",.6],["coklat",.6],["kopi",.4]],
+ rak_toko:[["air",.8],["soda",.6],["kopi",.4]],
  medis:[["perban",.85],["obat",.7],["antibiotik",.45],["kain",.5]],
  polisi:[["peluru",.85],["pistol",.3],["perban",.4],["senter",.3]],
  bengkel:[["palu",.6],["paku",.8],["papan",.6],["kayu",.6],["baterai",.4],["bensin",.3]],
- gudang:[["papan",.8],["kayu",.8],["paku",.7],["kaleng",.4],["kapak",.25]],
+ gudang:[["papan",.8],["kayu",.8],["paku",.7],["kapak",.25]],
  kantor:[["kopi",.6],["coklat",.5],["kain",.3],["baterai",.3]],
  mayat:[["kain",.4],["coklat",.3],["peluru",.25],["perban",.2]],
  mobil:[["air",.4],["coklat",.4],["baterai",.3],["palu",.2]],
@@ -61,6 +61,85 @@ const RECIPES=[
  {id:"tongkat",n:"Tongkat Kayu (senjata)",need:{kayu:2,kain:1},out:{bat:1},d:"2 kayu + 1 kain"},
 ];
 
+/* Katalog makanan v1.9: [id,nama,keluarga,warna,aksen,berat,lapar,haus,
+   umur simpan hari,kelangkaan 1-5,loot k=kulkas d=dapur r=rak g=gudang,
+   flag r=mentah i=bahan p=hewan,deskripsi] */
+const FOOD_ROWS=[
+["apel","Apel","fruit",0xb8322a,0x4a7a34,.15,14,6,14,2,"kdr","","Buah segar, manis asam"],
+["jeruk","Jeruk","fruit",0xe07a1e,0x4a7a34,.18,13,10,14,2,"kdr","","Segar, banyak air"],
+["pisang","Pisang","banana",0xe8c832,0x7a6234,.2,16,2,7,2,"kdr","","Cepat busuk, mengenyangkan"],
+["pir","Pir","fruit",0xb8c86a,0x5a7a34,.16,13,7,12,3,"kdr","","Manis dan berair"],
+["persik","Persik","fruit",0xe8a06a,0x5a7a34,.15,13,8,8,3,"kdr","","Lembut, cepat lembek"],
+["beri","Buah Beri","berry",0x7a2a5a,0x3f6b2f,.1,9,5,5,3,"kd","","Segenggam beri liar"],
+["stroberi","Stroberi","berry",0xc22a3a,0x3f6b2f,.12,10,6,5,3,"kdr","","Merah, manis asam"],
+["blueberry","Blueberry","berry",0x3a4a8a,0x3f6b2f,.1,9,5,6,4,"kr","","Kecil, agak langka"],
+["raspberry","Raspberry","berry",0xb02a4a,0x3f6b2f,.1,9,5,5,4,"kr","","Lembut dan asam"],
+["semangka","Semangka","melon",0x2f7a3a,0x1e5226,4.5,26,42,14,3,"dr","","Besar, berat, penuh air"],
+["melon","Melon","melon",0xc8b878,0xa8945a,1.6,20,28,12,3,"kdr","","Manis dan berair"],
+["kentang","Kentang","veg",0xa8845a,0x7a6234,.2,12,1,30,1,"kdg","i","Bahan masak, jangan mentah"],
+["wortel","Wortel","carrot",0xe07a1e,0x3f7a34,.12,11,4,21,2,"kdr","","Renyah, bisa langsung makan"],
+["bawang","Bawang","veg",0xc8a878,0x8a9a5a,.12,5,2,30,2,"kdg","i","Bumbu dapur"],
+["bawang_putih","Bawang Putih","veg",0xe4dcc8,0xb8a888,.08,4,1,45,2,"dg","i","Bumbu, awet lama"],
+["kubis","Kubis","leafy",0x9ab87a,0x6a9a4f,.8,14,8,18,2,"kdr","","Sayur padat, awet"],
+["selada","Selada","leafy",0x7ab84f,0x4f8a34,.3,8,10,6,2,"kr","","Segar, cepat layu"],
+["tomat","Tomat","fruit",0xc23a2a,0x3f7a34,.15,10,8,10,2,"kdr","","Asam segar"],
+["jagung","Jagung","corn",0xe8c832,0x5a8a3a,.3,15,3,10,2,"kdr","","Manis, mengenyangkan"],
+["labu","Labu","pumpkin",0xd87a1e,0x5a6b34,2.2,22,8,30,3,"dg","i","Besar, perlu dimasak"],
+["jamur","Jamur","mushroom",0xb89a78,0xe4dcc8,.12,10,3,7,3,"kd","","Jamur dapur, aman dimakan"],
+["kacang","Kacang-kacangan","sack",0xb89a68,0x7a4a2a,.5,20,0,90,2,"drg","","Kering, awet, bergizi"],
+["beras","Beras","sack",0xe4dcc8,0x9a3a2a,1.2,4,0,180,2,"drg","i","Bahan pokok, perlu dimasak"],
+["tepung","Tepung","sack",0xf0ead8,0x6a7a8a,1,3,0,120,2,"drg","i","Untuk roti dan adonan"],
+["gula","Gula","sack",0xf4f0e4,0xc85a7a,.6,8,0,180,2,"dr","","Manis, energi cepat"],
+["garam","Garam","jar",0xf4f4f0,0x3a6a8a,.25,0,0,365,1,"dr","i","Bumbu dan pengawet"],
+["merica","Merica","jar",0x4a4238,0x8a2a2a,.12,0,0,365,2,"dr","i","Bumbu pedas hangat"],
+["oat","Oat","box",0xc8a878,0x7a5a34,.5,18,2,120,2,"dr","","Sereal gandum, awet"],
+["pasta","Pasta Kering","box",0xe0c078,0xa83a2a,.5,5,0,180,2,"drg","i","Perlu direbus dulu"],
+["mi","Mi Kering","box",0xe8d8a8,0xc85a1e,.18,14,2,90,1,"dr","","Bisa dikunyah kering"],
+["roti","Roti","bread",0xc89454,0xa86a34,.3,22,1,9,1,"kdr","","Roti tawar, cepat basi"],
+["biskuit","Biskuit","box",0xc8a068,0x8a4a6a,.25,16,0,60,1,"dr","","Kering dan awet"],
+["kerupuk","Kerupuk","chips",0xe8d8b8,0xc85a1e,.12,9,0,45,2,"dr","","Renyah, ringan"],
+["sereal","Sereal","cereal",0xd89a34,0xb02a2a,.45,19,1,90,2,"dr","","Sereal kotak sarapan"],
+["kacang_kaleng","Kacang Kaleng","can",0xc8c4bc,0xa85a2a,.45,30,6,365,2,"drg","","Kacang merah dalam saus"],
+["sup_kaleng","Sup Kaleng","can",0xc8c4bc,0xc23a2a,.45,32,14,365,1,"drg","","Sup siap santap"],
+["sarden","Sarden Kaleng","can",0xc8c4bc,0x2a5a8a,.3,28,4,365,2,"drg","","Ikan kecil berminyak"],
+["tuna","Tuna Kaleng","can",0xc8c4bc,0x3a7a8a,.3,30,4,365,2,"drg","","Protein awet"],
+["polong_kaleng","Kacang Polong Kaleng","can",0xc8c4bc,0x4a8a3a,.45,26,8,365,2,"drg","","Sayur kaleng"],
+["jagung_kaleng","Jagung Kaleng","can",0xc8c4bc,0xe0a81e,.45,27,9,365,2,"drg","","Jagung manis kaleng"],
+["saus_tomat","Saus Tomat","bottle",0xb02a1e,0xe8dcc0,.35,6,4,180,2,"dr","i","Pelengkap masakan"],
+["selai","Selai","jar",0xa62a4a,0xe8dcc0,.3,15,2,180,2,"dr","","Manis untuk roti"],
+["madu","Madu","jar",0xd89a1e,0x8a5a1e,.35,17,1,365,3,"dr","","Manis, hampir tak basi"],
+["minyak","Minyak Goreng","oil",0xd8b84a,0xe8dcc0,.9,2,0,180,2,"drg","i","Untuk menggoreng"],
+["mentega","Mentega","butter",0xf0d878,0xe8e8e4,.25,12,0,30,2,"kr","","Lemak gurih, simpan dingin"],
+["keju","Keju","cheese",0xf0be3a,0xd89a2a,.3,20,1,45,3,"kr","","Gurih, awet di kulkas"],
+["susu_bubuk","Susu Bubuk","can",0xe8e4da,0x3a6aa8,.5,16,4,180,3,"dr","","Seduh dengan air"],
+["susu_uht","Susu UHT","milk",0xf0f0ec,0x3a6aa8,.55,15,22,60,2,"kdr","","Susu kotak, segar"],
+["telur","Telur","egg",0xece2c8,0xb89a68,.35,16,2,18,2,"kr","r","Mentah berisiko, masak dulu"],
+["daging_mentah","Daging Mentah","meat",0xb84a42,0xece2cc,.5,10,2,4,3,"k","r","Jangan dimakan mentah"],
+["daging_matang","Daging Matang","meat",0x8a5a3a,0xece2cc,.45,34,2,7,3,"kd","","Sudah dimasak, gurih"],
+["ikan_mentah","Ikan Mentah","fish",0x8aa6b8,0x5a7284,.4,9,3,3,3,"k","r","Segar tapi mentah"],
+["ikan_matang","Ikan Matang","fish",0xb89a68,0x8a6a42,.38,30,3,6,3,"kd","","Ikan bakar/goreng"],
+["daging_asap","Daging Asap","meat",0x9a5a42,0xe4d4b8,.4,30,1,45,3,"kdr","","Diawetkan dengan asap"],
+["daging","Daging Kering","meat",0x8a4a34,0xdcc8a8,.3,30,0,90,2,"drg","","Dendeng, awet lama"],
+["siap_saji","Makanan Siap Saji","tray",0x9a9ea6,0xc2723a,.5,36,6,21,3,"kr","","Paket ransum lengkap"],
+["coklat","Cokelat","choco",0x5a3420,0xa62a2a,.1,12,0,120,2,"dr","","Camilan manis"],
+["permen","Permen","candy",0xd84a72,0xf0d86a,.06,7,1,180,2,"dr","","Gula-gula kecil"],
+["keripik","Keripik","chips",0xd88a2a,0xb02a2a,.15,13,0,60,1,"dr","","Keripik kentang gurih"],
+["makanan_hewan","Makanan Hewan","petfood",0x9a7450,0x4a74a8,1.4,6,0,180,3,"rg","p","Untuk hewan, bukan manusia"],
+];
+const RARITY_N=["","Umum","Biasa","Tidak umum","Langka","Sangat langka"];
+for(const r of FOOD_ROWS){
+ ITEMS[r[0]]={n:r[1],w:r[5],use:r[11].includes("i")||r[11].includes("p")?undefined:"food",
+  v:r[6],vw:r[7],d:r[12],cat:"makanan",fam:r[2],col:r[3],acc:r[4],shelf:r[8],
+  rar:r[9],lootTag:r[10],raw:r[11].includes("r"),ing:r[11].includes("i")};
+}
+Object.assign(ITEMS.kaleng,{cat:"makanan",fam:"can",col:0xc8c4bc,acc:0x7a8a3a,
+ shelf:365,rar:1,lootTag:"drg",vw:8});
+function nowDays(){return G?G.day+G.time/24:1}
+function foodAge(it){return it&&typeof it.born==="number"?Math.max(0,nowDays()-it.born):0}
+function foodState(it){const d=ITEMS[it.id];if(!d||!d.shelf)return"";
+ const a=foodAge(it);if(a>d.shelf)return"basi";if(a>d.shelf*.7)return"hampir basi";
+ return"segar"}
+
 /* ---------------- STATE ---------------- */
 const DEFSET={quality:"rendah",sens:100,fps:true,sound:true,bob:true};
 let settings=Object.assign({},DEFSET,JSON.parse(localStorage.getItem("nt_settings")||"{}"));
@@ -70,11 +149,11 @@ function newState(){
  return {mode:"menu",time:8.2,day:1,kills:0,rain:0,rainT:180,
   p:{x:6,z:6,yaw:0,hp:100,food:82,water:78,stam:100,tired:12,bleed:0,infect:0,pain:0,
      crouch:false,run:false,light:false,battery:100,weapon:null,swing:0,atkCd:0,hurtT:0,stepT:0},
-  inv:[],cap:12,looted:{},placed:[],cars:{},search:null,car:null,objective:0,dead:false,saveT:20};
+  inv:[],cap:12,looted:{},placed:[],drops:[],cars:{},search:null,car:null,objective:0,dead:false,saveT:20};
 }
 function saveGame(){ if(!G||G.mode!=="play")return;
  const s={time:G.time,day:G.day,kills:G.kills,p:G.p,inv:G.inv,cap:G.cap,looted:G.looted,
-  placed:G.placed,cars:G.cars,objective:G.objective};
+  placed:G.placed,drops:G.drops,cars:G.cars,objective:G.objective};
  localStorage.setItem("nt_save",JSON.stringify(s)); }
 function loadSave(){ try{return JSON.parse(localStorage.getItem("nt_save"))}catch(e){return null} }
 function hasSave(){ return !!loadSave() }
@@ -130,11 +209,11 @@ moonDisc.frustumCulled=false;moonDisc.renderOrder=-9;scene.add(moonDisc);
    saat berjalan/menoleh dan tidak menempel kamera. Jarak terjauh
    sudut kotak ~340 m + tinggi 128 m masih di dalam far plane 420,
    jadi tidak ada potongan segi delapan seperti bug kubah v1.1. */
-const CLOUD_BOX=480;
+const CLOUD_BOX=520;
 function makeCloudLayer(nCloud,puffsPer,y0,y1,w0,w1,seed){
- const geo=new THREE.SphereGeometry(1,7,5);
+ const geo=new THREE.SphereGeometry(1,10,7);
  const mat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.85,
-  depthWrite:false,fog:false,flatShading:true,emissive:0x2a2a2a});
+  depthWrite:false,fog:false,flatShading:false,emissive:0x2a2a2a});
  const mesh=new THREE.InstancedMesh(geo,mat,nCloud*puffsPer);
  mesh.frustumCulled=false;mesh.renderOrder=-8;
  mesh.castShadow=false;mesh.receiveShadow=false;
@@ -145,7 +224,7 @@ function makeCloudLayer(nCloud,puffsPer,y0,y1,w0,w1,seed){
   for(let j=0;j<puffsPer;j++){
    const ox=(R()-.5)*.92,oz=(R()-.5)*.40;
    const puff={ox,oz,oy:(R()-.5)*.09-Math.abs(ox)*.055,
-    s:.30+R()*.30,rot:(R()-.5)*.9};
+    s:.20+R()*.20,rot:(R()-.5)*.9};
    // gumpalan bawah/tengah sedikit lebih gelap: kesan volume tanpa tekstur
    const shade=clamp(.86+R()*.16-Math.abs(ox)*.10+puff.oy*1.4,.62,1);
    mesh.setColorAt(idx++,col.setScalar(shade));
@@ -157,8 +236,8 @@ function makeCloudLayer(nCloud,puffsPer,y0,y1,w0,w1,seed){
  scene.add(mesh);
  return {mesh,mat,clouds};
 }
-const cloudFair=makeCloudLayer(16,6,86,128,34,78,7717);   // cerah: tipis, jarang
-const cloudOver=makeCloudLayer(12,7,64,88,54,98,9911);    // mendung: rendah, lebar
+const cloudFair=makeCloudLayer(15,9,155,195,80,140,7717); // cerah: tinggi, jauh, pipih
+const cloudOver=makeCloudLayer(11,10,125,155,100,160,9911); // mendung: lebar di langit
 cloudOver.mesh.visible=false;cloudOver.mat.opacity=0;
 const _cm4=new THREE.Matrix4(),_cq=new THREE.Quaternion(),_ce=new THREE.Euler(),
  _cv=new THREE.Vector3(),_cs=new THREE.Vector3(),_cloudCol=new THREE.Color(),
@@ -179,7 +258,7 @@ function layoutCloudLayer(L,px,pz,wx,wz,dt,grow){
    _ce.set(0,c.rot+p.rot,0);_cq.setFromEuler(_ce);
    _cv.set(c.x+p.ox*c.w,c.y+p.oy*c.w,c.z+p.oz*c.w);
    const sw=c.w*p.s*grow;
-   _cs.set(sw,sw*.30,sw*.62);
+   _cs.set(sw,sw*.17,sw*.55);
    _cm4.compose(_cv,_cq,_cs);
    L.mesh.setMatrixAt(idx++,_cm4);
   }
@@ -202,7 +281,7 @@ function updateClouds(dt,t){
  cloudState.tint=_cloudCol.getHexString();cloudState.dayF=dayF;cloudState.duskF=duskF;
  cloudFair.mat.color.copy(_cloudCol);
  cloudFair.mat.emissive.copy(_cloudCol).multiplyScalar(.26);
- cloudFair.mat.opacity=clamp(lerp(.60,.88,dayF)+G.rain*.08,0,.95);
+ cloudFair.mat.opacity=clamp(lerp(.48,.72,dayF)+G.rain*.08,0,.82);
  _cloudCol2.copy(_cloudCol).lerp(CLOUD_RAIN,.55).multiplyScalar(.78);
  cloudOver.mat.color.copy(_cloudCol2);
  cloudOver.mat.emissive.copy(_cloudCol2).multiplyScalar(.20);
@@ -761,13 +840,14 @@ playerModel.g.visible=false; // first person: model pemain tidak ditampilkan
 scene.add(playerModel.g);
 /* viewmodel first-person: TANGAN Blender + senjata, pivot di titik
    genggam tangan kanan agar ayunan berputar di genggaman. */
-const VM_GRIP=new THREE.Vector3(.155,-.10,-.36);
+const VM_GRIP=new THREE.Vector3(.17,-.20,-.44);
+const VM_SCALE=.60; // v1.9: tangan+senjata skala manusia, tidak raksasa
 const VM_AXIS=new THREE.Vector3(-.18,.89,-.42).normalize(); // arah gagang
 const viewModel=new THREE.Group();
-viewModel.position.copy(VM_GRIP);
+viewModel.position.copy(VM_GRIP);viewModel.scale.setScalar(VM_SCALE);
 camera.add(viewModel);
 const handsGroup=new THREE.Group();
-handsGroup.position.copy(VM_GRIP);
+handsGroup.position.copy(VM_GRIP);handsGroup.scale.setScalar(VM_SCALE);
 camera.add(handsGroup);
 const VM_WEAPONS={};
 (function(){
@@ -867,6 +947,59 @@ function updateViewModel(){
  for(const k in VM_WEAPONS)VM_WEAPONS[k].visible=(k===w);
  if(VM_WEAPONS.__dash)VM_WEAPONS.__dash.visible=!!(G&&G.car);
  setHandsPose(!w?"Idle":(ITEMS[w].weapon.gun?"Pistol":"Melee"));
+}
+
+/* ---------------- MODEL MAKANAN BLENDER + ITEM JATUH ----------------
+   Satu GLB berisi keluarga bentuk fam_*; tiap item = clone keluarga
+   + warna sendiri. Hanya item jatuh terdekat yang dirender (pool 20). */
+const foodTemplates={},foodMatCache={};
+let foodModelReady=false,foodModelFailed=false;
+function foodMat(color){
+ if(!foodMatCache[color])foodMatCache[color]=
+  new THREE.MeshLambertMaterial({color});
+ return foodMatCache[color];
+}
+(function loadFoodModel(){
+ try{
+  if(!THREE.GLTFLoader||!window.FOOD_GLB_B64)throw new Error("loader/aset tidak ada");
+  const bin=atob(window.FOOD_GLB_B64),buf=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+  new THREE.GLTFLoader().parse(buf.buffer,"",gltf=>{
+   gltf.scene.traverse(o=>{
+    if(o.name&&o.name.startsWith("fam_"))foodTemplates[o.name.slice(4)]=o;});
+   foodModelReady=Object.keys(foodTemplates).length>0;
+  },err=>{foodModelFailed=true;console.warn("Makanan GLB gagal:",err);});
+ }catch(e){foodModelFailed=true;console.warn("Makanan GLB gagal:",e);}
+})();
+function makeFoodMesh(id){
+ const def=ITEMS[id],tpl=def&&foodTemplates[def.fam];
+ if(!tpl)return null;
+ const g=tpl.clone(true);
+ const cols={main:def.col,accent:def.acc,label:def.acc,dark:0x2a2118,light:0xece6d8};
+ g.traverse(o=>{
+  if(o.isMesh){
+   o.castShadow=false;o.receiveShadow=false;
+   const nm=(Array.isArray(o.material)?o.material[0]:o.material).name||"";
+   const slot=nm.replace(/\.\d+$/,"");
+   o.material=foodMat(cols[slot]!==undefined?cols[slot]:def.col);
+  }});
+ return g;
+}
+const dropGroup=new THREE.Group();scene.add(dropGroup);
+let dropT=0,dropSig="";
+function updateDrops(dt){
+ dropT-=dt;if(dropT>0||!G)return;dropT=.5;
+ const near=(G.drops||[]).map((d,i)=>({d,i,dd:dist2(d.x,d.z,G.p.x,G.p.z)}))
+  .filter(x=>x.dd<900).sort((a,b)=>a.dd-b.dd).slice(0,20);
+ const sig=near.map(x=>x.i+":"+x.d.id).join(",");
+ if(sig===dropSig)return;dropSig=sig;
+ while(dropGroup.children.length)dropGroup.remove(dropGroup.children[0]);
+ for(const{d}of near){
+  const m=makeFoodMesh(d.id);
+  if(m){m.position.set(d.x,0,d.z);m.rotation.y=d.ry||0;
+   const sc=d.id==="semangka"||d.id==="labu"?1.6:1.35;m.scale.setScalar(sc);
+   dropGroup.add(m);}
+ }
 }
 
 /* ---------------- ZOMBIE ---------------- */
@@ -1227,18 +1360,38 @@ function playSound(kind,x,z){
 let cachedWeight=0;
 function invWeight(){cachedWeight=G.inv.reduce((s,i)=>s+ITEMS[i.id].w*i.qty,0);return cachedWeight;}
 function countItem(id){const i=G.inv.find(x=>x.id===id);return i?i.qty:0}
-function addItem(id,qty,dur){
+function addItem(id,qty,dur,born){
  qty=qty||1;
+ if(!ITEMS[id])return false;
  if(invWeight()+ITEMS[id].w*qty>G.cap)return false;
  const ex=G.inv.find(x=>x.id===id&&!ITEMS[id].weapon);
- if(ex)ex.qty+=qty;
- else G.inv.push({id,qty,dur:dur!==undefined?dur:(ITEMS[id].weapon?100:undefined)});
+ const b=born!==undefined?born:(ITEMS[id].shelf?nowDays():undefined);
+ if(ex){ex.qty+=qty;if(b!==undefined)ex.born=ex.born===undefined?b:Math.min(ex.born,b);}
+ else G.inv.push({id,qty,dur:dur!==undefined?dur:(ITEMS[id].weapon?100:undefined),born:b});
  return true;
 }
 function removeItem(id,qty){
  const i=G.inv.findIndex(x=>x.id===id);if(i<0)return false;
  G.inv[i].qty-=qty;if(G.inv[i].qty<=0){
   if(G.p.weapon===id)G.p.weapon=null;G.inv.splice(i,1);}return true;
+}
+const FOOD_POOL_N={kulkas:[3,5],dapur:[2,4],rak_toko:[4,7],gudang:[0,2],kamar:[0,1],mayat:[0,1],mobil:[0,1]};
+function rollFood(type){
+ const tag={kulkas:"k",dapur:"d",rak_toko:"r",gudang:"g",kamar:"d",mayat:"d",mobil:"d"}[type];
+ const n=FOOD_POOL_N[type];if(!tag||!n)return[];
+ const pool=Object.keys(ITEMS).filter(id=>ITEMS[id].lootTag&&ITEMS[id].lootTag.includes(tag));
+ const count=n[0]+Math.floor(Math.random()*(n[1]-n[0]+1)),out=[];
+ for(let i=0;i<count;i++){
+  let tot=0;for(const id of pool)tot+=6-ITEMS[id].rar;
+  let r=Math.random()*tot,pick=pool[0];
+  for(const id of pool){r-=6-ITEMS[id].rar;if(r<=0){pick=id;break}}
+  const d=ITEMS[pick];
+  const qty=d.w<.2?1+Math.floor(Math.random()*3):1;
+  // makanan segar di dunia sudah berumur acak; kaleng/kering hampir selalu aman
+  const age=d.shelf>90?Math.random()*20:Math.random()*d.shelf*1.15;
+  out.push([pick,qty,nowDays()-age]);
+ }
+ return out;
 }
 function rollLoot(type){
  const table=LOOT[type]||LOOT.kamar,out=[];
@@ -1248,6 +1401,7 @@ function rollLoot(type){
   if(id==="kain"||id==="paku")qty=1+Math.floor(Math.random()*3);
   if(id==="kayu"||id==="papan")qty=1+Math.floor(Math.random()*3);
   out.push([id,qty]);}
+ for(const f of rollFood(type))out.push(f);
  if(!out.length&&Math.random()<.6)out.push(["kain",1]);
  return out;
 }
@@ -1414,6 +1568,10 @@ function scanInteract(){
  }
  for(const c of dynamicContainers)
   consider(Math.hypot(c.x-p.x,c.z-p.z),{kind:"search",c,_x:c.x,_z:c.z,label:"Geledah "+c.name});
+ (G.drops||[]).forEach((d,i)=>{
+  if(ITEMS[d.id])consider(Math.hypot(d.x-p.x,d.z-p.z),
+   {kind:"pickup",idx:i,_x:d.x,_z:d.z,
+    label:"Ambil "+ITEMS[d.id].n+(d.qty>1?" x"+d.qty:"")});});
  for(const pl of G.placed){
   if(pl.type==="crate")consider(Math.hypot(pl.x-p.x,pl.z-p.z),
    {kind:"crate",pl,_x:pl.x,_z:pl.z,label:"Buka Peti Penyimpanan"});
@@ -1454,6 +1612,12 @@ function interact(){
   playGroup("car_door_open",{vol:.65});
   setTimeout(()=>playGroup("car_engine_start",{vol:.7}),260);
   engineNode=playSfx("car_engine_loop_01",{vol:0,loop:true,rate:.8});updateViewModel();toast("Di kursi pengemudi. Joystick/WASD: gas & setir. AKSI: keluar.");
+ }else if(it.kind==="pickup"){
+  const d=G.drops[it.idx];
+  if(d&&addItem(d.id,d.qty,undefined,d.born)){
+   G.drops.splice(it.idx,1);dropSig="";playSound("pickup");
+   toast("Ambil "+ITEMS[d.id].n+".");checkObjective();saveGame();
+  }else toast("Tas penuh!");
  }else if(it.kind==="carExit")exitCar();
 }
 function exitCar(){
@@ -1472,9 +1636,9 @@ function finishSearch(){
  else if(Array.isArray(G.looted[it.c.id]))loot=G.looted[it.c.id];
  else loot=rollLoot(it.c.type);
  const got=[],left=[];
- for(const[id,qty]of loot){
-  if(addItem(id,qty))got.push(ITEMS[id].n+(qty>1?" x"+qty:""));
-  else left.push([id,qty]);}
+ for(const[id,qty,born]of loot){
+  if(addItem(id,qty,undefined,born))got.push(ITEMS[id].n+(qty>1?" x"+qty:""));
+  else left.push([id,qty,born]);}
  if(it.kind==="crate"){it.pl.items=left.map(([id,qty])=>({id,qty}));}
  else G.looted[it.c.id]=left.length?left:true;
  if(it.c&&it.c.corpse){const i=dynamicContainers.indexOf(it.c);
@@ -1692,6 +1856,9 @@ function updatePlayer(dt){
  viewModel.position.set(vmPos[0],vmPos[1],vmPos[2]);
  handsGroup.rotation.copy(viewModel.rotation);
  handsGroup.position.copy(viewModel.position);
+ if(!p.weapon){ // tangan kosong: rendah santai di bawah layar, tidak terangkat
+  handsGroup.position.y-=.15;handsGroup.position.x-=.03;
+  handsGroup.rotation.x-=.42;handsGroup.rotation.z+=.06;}
  if(handsMixer&&handsGroup.visible)handsMixer.update(dt);
 }
 function updateCar(dt,ix,iz){
@@ -1923,18 +2090,24 @@ const ICON_PATHS={
  crate:'<path d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9"/>',
  wall:'<path d="M4 5h16M4 12h16M4 19h16M9 5v7M15 12v7M9 12v7"/>',
  item:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'};
+const FAM_ICON={fruit:"food",banana:"food",berry:"food",melon:"food",veg:"food",
+ carrot:"food",corn:"food",pumpkin:"food",mushroom:"food",leafy:"food",sack:"crate",
+ box:"crate",cereal:"crate",can:"kaleng",bottle:"drink",jar:"kaleng",oil:"drink",
+ butter:"food",cheese:"food",milk:"drink",egg:"food",meat:"daging",fish:"daging",
+ tray:"food",choco:"coklat",candy:"coklat",chips:"crate",petfood:"crate",bread:"roti"};
 function itemIcon(id){
  const direct={kaleng:"kaleng",roti:"roti",daging:"daging",coklat:"coklat",air:"air",
   soda:"soda",kopi:"kopi",perban:"perban",obat:"obat",antibiotik:"antibiotik",
   kain:"cloth",kayu:"wood",papan:"papan",paku:"paku",palu:"palu",bat:"bat",
   kapak:"axe",pisau:"knife",pistol:"gun",peluru:"ammo",baterai:"battery",
   senter:"light",ransel:"bag",bensin:"fuel",rokok:"rokok"};
- return '<svg class="ic" viewBox="0 0 24 24">'+ICON_PATHS[direct[id]||"item"]+'</svg>';
+ const fam=ITEMS[id]&&ITEMS[id].fam;
+ return '<svg class="ic" viewBox="0 0 24 24">'+ICON_PATHS[direct[id]||FAM_ICON[fam]||"item"]+'</svg>';
 }
 function itemCat(id){
  const d=ITEMS[id];if(!d)return"bahan";
  if(d.weapon)return"senjata";
- if(d.use==="food"||d.use==="water"||d.use==="coffee")return"makanan";
+ if(d.cat==="makanan"||d.use==="food"||d.use==="water"||d.use==="coffee")return"makanan";
  if(["perban","obat","antibiotik","rokok"].includes(id))return"medis";
  if(["palu","senter","baterai","ransel","bensin","peluru"].includes(id))return"alat";
  return"bahan";
@@ -2225,6 +2398,10 @@ function renderBag(){
  const meta=['<span>'+(def.w*it.qty).toFixed(1)+' KG</span>',
   '<span>'+({makanan:"MAKANAN & MINUMAN",medis:"MEDIS",alat:"ALAT",
    senjata:"SENJATA",bahan:"BAHAN"}[itemCat(it.id)])+"</span>"];
+ if(def.rar)meta.push("<span>"+RARITY_N[def.rar].toUpperCase()+"</span>");
+ if(def.shelf)meta.push("<span>"+foodState(it).toUpperCase()+"</span>");
+ if(def.use==="food")meta.push("<span>LAPAR +"+def.v+(def.vw?" · HAUS +"+def.vw:"")+"</span>");
+ if(def.ing)meta.push("<span>BAHAN MASAK</span>");
  if(def.weapon)meta.push("<span>KONDISI "+Math.max(0,Math.round(it.dur))+"%</span>");
  if(def.weapon&&def.weapon.gun)meta.push("<span>PELURU "+countItem("peluru")+"</span>");
  if(G.p.weapon===it.id)meta.push("<span>SEDANG DIPAKAI</span>");
@@ -2243,8 +2420,11 @@ function renderBag(){
  if(crate)mk("SIMPAN KE PETI","",()=>{crate.items=crate.items||[];
   crate.items.push({id:it.id,qty:it.qty});G.inv.splice(bagSel,1);
   if(G.p.weapon===it.id)G.p.weapon=null;saveGame();});
- mk("BUANG","",()=>{const id=it.id;G.inv.splice(bagSel,1);
-  if(G.p.weapon===id)G.p.weapon=null;});
+ mk("BUANG","",()=>{const id=it.id;
+  G.drops.push({id,qty:it.qty,born:it.born,
+   x:G.p.x+Math.sin(camYaw)*1.1,z:G.p.z+Math.cos(camYaw)*1.1,ry:Math.random()*6.28});
+  if(G.drops.length>60)G.drops.splice(0,G.drops.length-60);
+  G.inv.splice(bagSel,1);if(G.p.weapon===id)G.p.weapon=null;saveGame();});
  det.appendChild(acts);
 }
 document.querySelectorAll("#bagCats button").forEach(b=>{
@@ -2257,7 +2437,17 @@ function useItem(idx){
  const it=G.inv[idx],def=ITEMS[it.id],p=G.p;
  if(!def.use)return;
  let ok=true,msg="";
- if(def.use==="food"){p.food=clamp(p.food+def.v,0,100);msg="Makan "+def.n+".";playSound("eat");}
+ if(def.use==="food"){
+  const st=foodState(it),f=st==="basi"?.35:st==="hampir basi"?.7:1;
+  p.food=clamp(p.food+def.v*f,0,100);
+  if(def.vw)p.water=clamp(p.water+def.vw*f,0,100);
+  msg="Makan "+def.n+(st==="basi"?" — sudah basi, perutmu protes.":st==="hampir basi"?" — hampir basi.":".");
+  playSound("eat");
+  if(def.raw&&Math.random()<.55){p.infect=clamp(p.infect+18,0,100);p.hp=clamp(p.hp-4,0,100);
+   msg+=" Mentah! Badanmu mulai tidak enak.";}
+  else if(st==="basi"&&Math.random()<.4){p.infect=clamp(p.infect+12,0,100);
+   msg+=" Mual datang.";}
+ }
  else if(def.use==="water"){p.water=clamp(p.water+def.v,0,100);msg="Minum "+def.n+".";playGroup("drink",{vol:.65});}
  else if(def.use==="coffee"){p.tired=Math.max(0,p.tired-def.v);p.water=clamp(p.water+8,0,100);msg="Kopi. Mata melek lagi.";playGroup("drink",{vol:.6});}
  else if(def.use==="bandage"){if(p.bleed<=0&&p.hp>92){ok=false;msg="Belum perlu perban."}
@@ -2327,6 +2517,7 @@ function startGame(fromSave){
  camYaw=(G.p&&typeof G.p.yaw==="number")?G.p.yaw:Math.PI;camPitch=0;eyeH=1.62;
  for(const ch of chunks.values())scene.remove(ch.group);chunks.clear();
  updateChunks(G.p.x,G.p.z);processBuildQueue(900);
+ if(!Array.isArray(G.drops))G.drops=[];dropSig="";
  rebuildPlaced();updateWeaponHud();checkObjective();invWeight();miniT=0;hudT=0;
  $("menu").classList.add("hidden");$("death").classList.add("hidden");
  $("hud").classList.remove("hidden");closePanels();toggleHeldMap(false);
@@ -2423,6 +2614,7 @@ function loop(now){
   if(scanT<=0){scanT=.12;scanInteract();}
   updateHud(dt);
   updateCulling(dt);      /* hanya render chunk belakang yang dimatikan */
+  updateDrops(dt);
   if(tracerT>0){tracerT-=dt;if(tracerT<=0)tracerMat.opacity=0;}
  }
  /* bayangan diperbarui berkala (Rendah tiap 3 frame) */
@@ -2444,4 +2636,4 @@ window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  renderBag,togglePanel,toggleHeldMap,updateHud,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
  sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get zombieModelReady(){return zombieModelReady},get zombieModelFailed(){return zombieModelFailed},get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap},
- handsGroup,sfxNames,playGroup,playSfx,ambNodes,get audioCtx(){return AC},get handsReady(){return handsReady},get handsFailed(){return handsFailed},get handsPose(){return handsPose},handsActions:()=>Object.keys(handsActions),updateViewModel,attack:()=>attack()};
+ handsGroup,sfxNames,playGroup,playSfx,ambNodes,ITEMS,FOOD_ROWS,rollLoot,addItem,useItem,foodState,makeFoodMesh,foodTemplates,get foodModelReady(){return foodModelReady},get foodModelFailed(){return foodModelFailed},updateDrops,dropGroup,VM_SCALE,get audioCtx(){return AC},get handsReady(){return handsReady},get handsFailed(){return handsFailed},get handsPose(){return handsPose},handsActions:()=>Object.keys(handsActions),updateViewModel,attack:()=>attack()};

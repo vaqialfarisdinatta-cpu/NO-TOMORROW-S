@@ -8,6 +8,16 @@ Online dengan server sendiri (Termux) direncanakan untuk fase berikutnya.
 
 Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata).
 
+## v1.9
+- Kategori pertama katalog item: 60 makanan & bahan pangan (buah,
+  sayur, bahan pokok, kaleng, susu, daging/ikan, camilan) dengan data
+  berat/kelangkaan/gizi/kesegaran, loot per container, makan mentah
+  berisiko sakit, makanan basi berkurang manfaatnya.
+- Model Blender 29 keluarga bentuk makanan (warna per item), item
+  yang dibuang tampil sebagai model 3D dan bisa diambil lagi.
+- Tangan first-person diperkecil ke skala manusia dan pose kosong
+  rendah santai; awan dinaikkan/dijauhkan dan dihaluskan.
+
 ## v1.8
 - Posisi telapak tangan kanan diperbaiki: telapak di belakang gagang,
   jari melingkar ke depan, ibu jari di sisi seberang (kapak & pistol).
