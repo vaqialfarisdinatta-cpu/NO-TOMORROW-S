@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.4 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.5 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -9,7 +9,7 @@ function rng(seed){let s=seed>>>0||1;return()=>{s=(s*1664525+1013904223)>>>0;ret
 const WORLD=800;            // dunia -800..800 (~1,6 km)
 const BLOCK=64, ROAD=13;    // grid jalan tiap 64 m
 const CHUNK=64;
-const ZOMBIES_ENABLED=false; // v1.2 fase uji coba: zombie nonaktif total, sistem dipertahankan
+const ZOMBIES_ENABLED=true; // v1.5 zombie Blender hidup lagi
 
 /* ---------------- ITEM ---------------- */
 const ITEMS={
@@ -797,11 +797,54 @@ function updateViewModel(){
 const ZOMBIE_SKINS=[0x9aa583,0x8a9478,0xa8a58c],ZOMBIE_SHIRTS=[0x5d5348,0x4a4f5d,0x6b4a42,0x555f4a,0x71665a];
 const zombies=[];
 for(let i=0;i<26;i++){
- const m=humanoid(ZOMBIE_SHIRTS[i%5],0x3c3a36,ZOMBIE_SKINS[i%3],0x241c14,true);
- m.g.visible=false;scene.add(m.g);
+ const fb=humanoid(ZOMBIE_SHIRTS[i%5],0x3c3a36,ZOMBIE_SKINS[i%3],0x241c14,true);
+ const wrap=new THREE.Group();wrap.add(fb.g);wrap.visible=false;scene.add(wrap);
+ const m={g:wrap,fallback:fb,torso:fb.torso,glb:null,mixer:null,walk:null,atk:null,mats:[]};
  zombies.push({m,x:0,z:0,yaw:0,hp:60,active:false,dead:false,state:"wander",
-  tx:0,tz:0,atkCd:0,phase:Math.random()*6,speed:1.5+Math.random()*.8,corpseT:0,groanT:Math.random()*8,hitT:0,idx:i,percT:Math.random()*.3});
+  tx:0,tz:0,atkCd:0,phase:Math.random()*6,speed:1.5+Math.random()*.8,corpseT:0,groanT:Math.random()*8,hitT:0,idx:i,percT:Math.random()*.3,atkAnim:false});
 }
+/* Model zombie Blender (GLB tertanam base64 agar aman di WebView file://).
+   Gagal muat = fallback model kotak lama, game tidak crash. */
+let zombieModelReady=false,zombieModelFailed=false;
+(function loadZombieModel(){
+ try{
+  if(!THREE.GLTFLoader||!window.ZOMBIE_GLB_B64)throw new Error("loader/aset tidak ada");
+  const bin=atob(window.ZOMBIE_GLB_B64),buf=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+  new THREE.GLTFLoader().parse(buf.buffer,"",gltf=>{
+   const clips=gltf.animations||[];
+   const walkClip=clips.find(c=>/walk/i.test(c.name)),atkClip=clips.find(c=>/attack/i.test(c.name));
+   const SHIRTS=[0xffffff,0xb8c4d8,0xd8b8a8,0xa8c0a0,0xc8b890,0x9aa8c8,0xd0a0a0];
+   const PANTS=[0xffffff,0x8a94a8,0xa89880,0x707a68,0x9898a8];
+   const SKINS=[0xffffff,0xd8e0c0,0xc0d0b0,0xe8e0c8];
+   const HAIRS=[0xffffff,0x584838,0x303030,0x786858];
+   for(const z of zombies){
+    const clone=THREE.SkeletonUtils.clone(gltf.scene);
+    clone.traverse(o=>{
+     if(o.isMesh||o.isSkinnedMesh){
+      o.castShadow=true;o.receiveShadow=false;
+      if(o.geometry&&!o.geometry.boundingSphere)
+       o.geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.9,0),1.35);
+      const mats=Array.isArray(o.material)?o.material:[o.material];
+      o.material=mats.map(mt=>{
+       const c=mt.clone();c.roughness=.9;c.metalness=0;
+       const tint=mt.name==="Kemeja"?SHIRTS[z.idx%SHIRTS.length]
+        :mt.name==="Celana"?PANTS[z.idx%PANTS.length]
+        :mt.name==="Kulit"?SKINS[z.idx%SKINS.length]
+        :mt.name==="Rambut"?HAIRS[z.idx%HAIRS.length]:0xffffff;
+       c.color=new THREE.Color(tint);z.m.mats.push(c);return c;});
+      if(!Array.isArray(o.material)&&o.material.length===1)o.material=o.material[0];
+     }});
+    z.m.glb=clone;z.m.g.add(clone);z.m.fallback.g.visible=false;
+    z.m.mixer=new THREE.AnimationMixer(clone);
+    if(walkClip){z.m.walk=z.m.mixer.clipAction(walkClip);z.m.walk.play();}
+    if(atkClip){z.m.atk=z.m.mixer.clipAction(atkClip);
+     z.m.atk.setLoop(THREE.LoopOnce,1);z.m.atk.clampWhenFinished=true;}
+   }
+   zombieModelReady=true;
+  },err=>{zombieModelFailed=true;console.warn("Zombie GLB gagal:",err);});
+ }catch(e){zombieModelFailed=true;console.warn("Zombie GLB gagal:",e);}
+})();
 function zombieTargetCount(){
  if(!ZOMBIES_ENABLED||!G)return 0;
  const info=blockInfo(Math.floor(G.p.x/BLOCK),Math.floor(G.p.z/BLOCK));
@@ -818,7 +861,7 @@ function spawnZombie(z){
  z.x=clamp(G.p.x+Math.cos(a)*d,-WORLD,WORLD);
  z.z=clamp(G.p.z+Math.sin(a)*d,-WORLD,WORLD);
  z.hp=55+Math.random()*45;z.active=true;z.dead=false;z.state="wander";
- z.tx=z.x;z.tz=z.z;z.m.g.visible=true;z.m.g.rotation.set(0,0,0);z.corpseT=0;
+ z.tx=z.x;z.tz=z.z;z.m.g.visible=true;z.m.g.rotation.set(0,0,0);z.m.g.position.y=0;z.corpseT=0;z.atkAnim=false;
 }
 function makeNoise(x,z,radius){
  for(const zb of zombies){if(!zb.active||zb.dead)continue;
@@ -1429,7 +1472,7 @@ function updateZombies(dt){
   if(z.groanT<=0){z.groanT=5+Math.random()*9;if(d<34)playSound("groan");}
   if(z.state==="chase"&&d<1.65&&!G.car){
    z.yaw=Math.atan2(p.x-z.x,p.z-z.z);
-   if(z.atkCd<=0){z.atkCd=1.05;hurtPlayer(7+Math.random()*8);}
+   if(z.atkCd<=0){z.atkCd=1.05;z.atkAnim=true;hurtPlayer(7+Math.random()*8);}
   }else if(dd>.4){
    const targetYaw=Math.atan2(dx,dz);
    let dy=targetYaw-z.yaw;while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
@@ -1439,8 +1482,17 @@ function updateZombies(dt){
    z.phase+=dt*(z.state==="chase"?8.5:5.5);
   }
   z.m.g.position.set(z.x,0,z.z);z.m.g.rotation.y=z.yaw;
-  animateHumanoid(z.m,z.phase,1,false,z.atkCd>.75?1:0,true);
-  z.m.torso.material.emissive.setHex(z.hitT>0?0x661111:0x000000);
+  if(z.m.mixer){
+   const moving=dd>.4&&!(z.state==="chase"&&d<1.65);
+   if(z.m.walk){z.m.walk.timeScale=moving?(z.state==="chase"?1.5:.85):.25;
+    z.m.walk.setEffectiveWeight(z.atkAnim?.25:1);}
+   if(z.atkAnim&&z.m.atk){z.m.atk.reset();z.m.atk.setEffectiveWeight(1);z.m.atk.play();z.atkAnim=false;}
+   z.m.mixer.update(dt);
+   for(const mt of z.m.mats)if(mt.emissive)mt.emissive.setHex(z.hitT>0?0x551111:0x000000);
+  }else{
+   animateHumanoid(z.m.fallback,z.phase,1,false,z.atkCd>.75?1:0,true);
+   z.m.torso.material.emissive.setHex(z.hitT>0?0x661111:0x000000);
+  }
  }
 }
 function hurtPlayer(dmg){
@@ -2056,4 +2108,4 @@ window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,blockInfo,drawBigMap,drawMinimap,
  renderBag,togglePanel,toggleHeldMap,updateHud,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
  teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
- sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap}};
+ sky,sunDisc,moonDisc,ground,clouds:cloudState,updateClouds,ZOMBIES_ENABLED,get zombieModelReady(){return zombieModelReady},get zombieModelFailed(){return zombieModelFailed},get paused(){return paused},get openPanel(){return openPanel},get heldMap(){return heldMap}};

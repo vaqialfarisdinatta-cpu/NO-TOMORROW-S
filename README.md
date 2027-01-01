@@ -8,6 +8,14 @@ Online dengan server sendiri (Termux) direncanakan untuk fase berikutnya.
 
 Sehari penuh di game = 48 menit nyata (1 jam game = 2 menit nyata).
 
+## v1.5
+- Zombie hidup lagi dengan model Blender bertekstur vertex-color
+  (rig + animasi Walk/Attack, varian warna antar zombie), menggantikan
+  model kotak lama. GLB dioptimasi 420 KB -> 226 KB dan tertanam
+  sebagai zombie-data.js agar aman dimuat di WebView offline.
+- Perbaikan instalasi: resources.arsc kini disimpan tanpa kompresi
+  (v1.4 terkompresi sehingga ditolak Android 11+).
+
 ## v1.4
 - Awan low-poly dua lapisan (cerah + mendung) yang bergerak tertiup
   angin, berganti warna mengikuti waktu dan cuaca, sangat ringan
