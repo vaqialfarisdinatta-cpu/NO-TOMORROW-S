@@ -1,5 +1,5 @@
 "use strict";
-/* NO TOMORROW'S v1.1 — survival zombie 3D FIRST PERSON, kota Amerika luas.
+/* NO TOMORROW'S v1.2 — survival zombie 3D FIRST PERSON, kota Amerika luas.
    Original, terinspirasi mekanik Project Zomboid. Solo offline. */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -9,6 +9,7 @@ function rng(seed){let s=seed>>>0||1;return()=>{s=(s*1664525+1013904223)>>>0;ret
 const WORLD=800;            // dunia -800..800 (~1,6 km)
 const BLOCK=64, ROAD=13;    // grid jalan tiap 64 m
 const CHUNK=64;
+const ZOMBIES_ENABLED=false; // v1.2 fase uji coba: zombie nonaktif total, sistem dipertahankan
 
 /* ---------------- ITEM ---------------- */
 const ITEMS={
@@ -63,7 +64,7 @@ const RECIPES=[
 /* ---------------- STATE ---------------- */
 const DEFSET={quality:"rendah",sens:100,fps:true,sound:true,bob:true};
 let settings=Object.assign({},DEFSET,JSON.parse(localStorage.getItem("nt_settings")||"{}"));
-if(settings.v!==11){settings.fps=true;settings.v=11;} // v1.1: FPS tampil default utk laporan performa
+if(settings.v!==12){settings.fps=true;settings.v=12;} // FPS tampil default utk laporan performa
 let G=null; // game state saat main
 function newState(){
  return {mode:"menu",time:8.2,day:1,kills:0,rain:0,rainT:180,
@@ -109,11 +110,17 @@ const moon=new THREE.DirectionalLight(0x8fb0dd,.0); scene.add(moon); scene.add(m
 const flash=new THREE.SpotLight(0xffe8c0,0,34,.62,.45,1.2); scene.add(flash); scene.add(flash.target);
 // kubah langit gradien (shader ringan, warna di-update per jam)
 const skyUni={top:{value:new THREE.Color(0x4a86c4)},bot:{value:new THREE.Color(0xcfe0ea)}};
-const sky=new THREE.Mesh(new THREE.SphereGeometry(480,16,10),new THREE.ShaderMaterial({
+const sky=new THREE.Mesh(new THREE.SphereGeometry(360,32,14),new THREE.ShaderMaterial({
  side:THREE.BackSide,depthWrite:false,fog:false,uniforms:skyUni,
  vertexShader:"varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
  fragmentShader:"uniform vec3 top;uniform vec3 bot;varying vec3 vP;void main(){float h=clamp(normalize(vP).y*1.6+.12,0.,1.);gl_FragColor=vec4(mix(bot,top,pow(h,.75)),1.);}"}));
-scene.add(sky);
+sky.frustumCulled=false;sky.renderOrder=-10;scene.add(sky);
+const sunDisc=new THREE.Mesh(new THREE.CircleGeometry(13,40),
+ new THREE.MeshBasicMaterial({color:0xfff0c8,fog:false,transparent:true,opacity:.95,depthWrite:false}));
+sunDisc.frustumCulled=false;sunDisc.renderOrder=-9;scene.add(sunDisc);
+const moonDisc=new THREE.Mesh(new THREE.CircleGeometry(8,36),
+ new THREE.MeshBasicMaterial({color:0xe8eef4,fog:false,transparent:true,opacity:0,depthWrite:false}));
+moonDisc.frustumCulled=false;moonDisc.renderOrder=-9;scene.add(moonDisc);
 // tanah dasar jauh
 function noiseTex(base,speck,n){const cv=document.createElement("canvas");cv.width=cv.height=128;
  const c=cv.getContext("2d");c.fillStyle=base;c.fillRect(0,0,128,128);
@@ -121,9 +128,10 @@ function noiseTex(base,speck,n){const cv=document.createElement("canvas");cv.wid
  for(let i=0;i<n;i++){c.fillStyle=speck[i%speck.length];c.globalAlpha=.12+rnd()*.3;
   c.fillRect(rnd()*128,rnd()*128,1+rnd()*3,1+rnd()*3);}
  c.globalAlpha=1;const t=new THREE.CanvasTexture(cv);
- t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;return t;}
-const grassTex=noiseTex("#5d6b4a",["#4c5c3c","#6d7f55","#7a8a5c","#55663f"],2600);grassTex.repeat.set(220,220);
-const grainTex=noiseTex("#ffffff",["#d9d9d9","#c4c4c4","#efefef","#b5b5b5"],1500);
+ t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;
+ t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;}
+const grassTex=noiseTex("#5d6b4a",["#4c5c3c","#6d7f55","#7a8a5c","#55663f"],2600);grassTex.repeat.set(180,180);
+const grainTex=noiseTex("#ffffff",["#e6e6e6","#dcdcdc","#f4f4f4","#d2d2d2"],1100);
 const groundMat=new THREE.MeshLambertMaterial({map:grassTex});
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2400,2400),groundMat);
 ground.rotation.x=-Math.PI/2; ground.position.y=-.06; ground.receiveShadow=true; scene.add(ground);
@@ -148,7 +156,10 @@ class Builder{
    for(const v of vs){const wx=x+v[0]*cs+v[2]*sn,wz=z-v[0]*sn+v[2]*cs;
     this.pos.push(wx,y+v[1],wz);
     this.nor.push(nx,n[1],nz);
-    this.uv.push((wx+wz)*.32,(y+v[1]+wx)*.32);
+    // UV planar ter-jangkar dunia per arah muka: tidak ada garis diagonal/moire
+    if(f<2)this.uv.push(wx*.16,wz*.16);
+    else if(f<4)this.uv.push(wx*.16,(y+v[1])*.16);
+    else this.uv.push(wz*.16,(y+v[1])*.16);
     const s=shade[f];this.col.push(c.r*s,c.g*s,c.b*s);}
    const b=this.n;this.idx.push(b,b+1,b+2,b,b+2,b+3);this.n+=4;}
  }
@@ -160,7 +171,7 @@ class Builder{
    [[-1,0,0],D,A,E,E,.72],[[1,0,0],B,C,F,F,.8],[[0,-1,0],D,C,B,A,.5]];
   for(const[n,...vs]of quads){const sh=vs.pop();
    for(const v of vs){this.pos.push(v[0],v[1],v[2]);this.nor.push(n[0],n[1],n[2]);
-    this.uv.push((v[0]+v[2])*.32,(v[1]+v[0])*.32);
+    this.uv.push(v[0]*.14,v[2]*.14);
     this.col.push(c.r*sh,c.g*sh,c.b*sh);}
    const b=this.n;this.idx.push(b,b+1,b+2,b,b+2,b+3);this.n+=4;}
  }
@@ -411,6 +422,13 @@ function buildChunk(bx,bz){
  const dumpster=(x,z)=>{furniture(ch,b,x,z,2.2,1.2,1.3,0x3d5a44);
   addContainer(ch,x,z+1.1,"gudang","Tempat Sampah Besar","dump_"+bx+"_"+bz+"_"+x.toFixed(0));};
 
+ // jalan setapak miring + rumpun sudut: blok tidak terasa perpetak kaku
+ if(info.type!=="commercial"&&info.type!=="parking"){
+  const pa=.5+hash(bx,bz,21)*.9;
+  b.box(cx,.045,cz,3.2,.05,52,0xa99a7c,pa);
+  if(R()<.7)for(let k=0;k<3;k++)tree(b,ch.colliders,cx+24+R()*5,cz+24+R()*5,.8+R()*.4,R);
+  if(R()<.5)bush(b,cx-25,cz+22+R()*6,1.3,R);
+ }
  if(info.type==="spawn"||info.type==="houses"){
   const lots=info.type==="spawn"?[[0,0]]:[[-13,-13],[13,-13],[-13,13],[13,13]];
   lots.forEach(([ox,oz],i)=>{
@@ -423,7 +441,7 @@ function buildChunk(bx,bz){
      addContainer(ch,cx+ox,cz+oz+5.4,"gudang","Gudang Peternakan","farm_"+bx+"_"+bz+"_"+i);
     }else for(let k=0;k<5;k++)tree(b,ch.colliders,cx+ox-8+R()*16,cz+oz-8+R()*16,.9+R()*.5,R);
     return;}
-   const hx=cx+ox,hz=cz+oz,w=11+R()*2,d=9+R()*2;
+   const hx=cx+ox+(R()-.5)*4.5,hz=cz+oz+(R()-.5)*4.5,w=10+R()*3.6,d=8.4+R()*3.2;
    const wall=dist.house[Math.floor(R()*dist.house.length)];
    const roof=dist.roof[Math.floor(R()*dist.roof.length)];
    b.box(hx,.03,hz+ (oz<0?-1:1)*(d/2+4),4.4,.06,8,0x8f8b82); // driveway
@@ -444,10 +462,11 @@ function buildChunk(bx,bz){
   }
  } else if(info.type==="commercial"){
   const com=info.com,big=com.t==="supermarket"||com.t==="gudang"||com.t==="sekolah";
-  const w=big?34:26,d=big?22:18,h=com.t==="kantor"?7:4.6;
-  b.box(cx,.03,cz+d/2+9,w+8,.06,13,0x3c4045); // parkiran
-  for(let i=0;i<8;i++)b.box(cx-w/2+2+i*4.4,.08,cz+d/2+13,.16,.03,4.6,0xd8d8d0);
-  building(ch,b,rb,cx,cz,w,d,h,com.c,0x4c4f55,"s",(ix,iz,iw,id2)=>{
+  const w=(big?34:26)+(R()-.5)*5,d=(big?22:18)+(R()-.5)*4,h=com.t==="kantor"?7:4.6;
+  const bcx=cx+(R()-.5)*4,bcz=cz-2+(R()-.5)*3;
+  b.box(bcx,.03,bcz+d/2+9,w+8,.06,13,0x3c4045); // parkiran
+  for(let i=0;i<8;i++)b.box(bcx-w/2+2+i*4.4,.08,bcz+d/2+13,.16,.03,4.6,0xd8d8d0);
+  building(ch,b,rb,bcx,bcz,w,d,h,com.c,0x4c4f55,"s",(ix,iz,iw,id2)=>{
    const rows=big?4:3;
    for(let rI=0;rI<rows;rI++)for(let sI=0;sI<3;sI++){
     const sx=ix-iw/2+5+sI*(iw-10)/2,sz=iz-id2/2+4+rI*(id2-8)/Math.max(1,rows-1);
@@ -459,10 +478,10 @@ function buildChunk(bx,bz){
     ch.beds.push({x:ix-iw/2+2.4,z:iz+id2/2-2.4});}
   });
   const sign=signMesh(com.n,com.sign,"#f2ecdc",Math.min(16,w*.62));
-  sign.position.set(cx,h+.1,cz+d/2+.45);ch.group.add(sign);
+  sign.position.set(bcx,h+.1,bcz+d/2+.45);ch.group.add(sign);
   /* kesan fasad per tipe bangunan */
   const acc=parseInt(com.sign.slice(1),16);
-  b.box(cx,h-.55,cz+d/2+.22,w*.92,.5,.3,acc); // strip aksen di bawah papan nama
+  b.box(bcx,h-.55,bcz+d/2+.22,w*.92,.5,.3,acc); // strip aksen di bawah papan nama
   if(com.t==="diner"||com.t==="supermarket"){ // awning miring
    for(let i=0;i<6;i++)b.box(cx-w/2+3+i*(w-6)/5,2.95,cz+d/2+1.15,(w-6)/5-.15,.14,2.3,
     i%2?0xe8e2d4:acc);}
@@ -572,8 +591,10 @@ function updateCulling(dt){
  }
 }
 function processBuildQueue(budgetMs){
- const t0=performance.now();
- while(buildQueue.length&&performance.now()-t0<budgetMs){
+ const t0=performance.now();let built=0;
+ // sebar pembangunan chunk antar-frame agar tidak ada lonjakan frame:
+ // di loop utama maks 1 chunk/frame (budget kecil), saat start budget besar
+ while(buildQueue.length&&performance.now()-t0<budgetMs&&(budgetMs>50||built<1)){built++;
   const[,bx,bz]=buildQueue.shift(),key=bx+","+bz;
   if(!chunks.has(key))chunks.set(key,buildChunk(bx,bz));}
 }
@@ -691,7 +712,7 @@ for(let i=0;i<26;i++){
   tx:0,tz:0,atkCd:0,phase:Math.random()*6,speed:1.5+Math.random()*.8,corpseT:0,groanT:Math.random()*8,hitT:0,idx:i,percT:Math.random()*.3});
 }
 function zombieTargetCount(){
- if(!G)return 0;
+ if(!ZOMBIES_ENABLED||!G)return 0;
  const info=blockInfo(Math.floor(G.p.x/BLOCK),Math.floor(G.p.z/BLOCK));
  let base=info.type==="commercial"?11:info.type==="forest"?3:info.type==="park"?5:7;
  base*=(DISTRICTS[info.district]||DISTRICTS.perumahan).zombie;
@@ -701,6 +722,7 @@ function zombieTargetCount(){
  return Math.min(settings.quality==="sedang"?26:17,Math.round(base));
 }
 function spawnZombie(z){
+ if(!ZOMBIES_ENABLED)return;
  const a=Math.random()*Math.PI*2,d=36+Math.random()*30;
  z.x=clamp(G.p.x+Math.cos(a)*d,-WORLD,WORLD);
  z.z=clamp(G.p.z+Math.sin(a)*d,-WORLD,WORLD);
@@ -1133,7 +1155,19 @@ function updateSky(dt){
  scene.fog.near=viewD*.42;scene.fog.far=viewD;
  scene.background.copy(skyUni.bot.value);
  sky.position.set(camera.position.x,0,camera.position.z);
- ground.position.x=px;ground.position.z=pz;
+ // cakram matahari/bulan kecil di posisi langit sebenarnya
+ const sd=Math.sin(ang);
+ sunDisc.position.set(camera.position.x+Math.cos(ang)*330,Math.max(-30,sd*300),camera.position.z+120);
+ sunDisc.lookAt(camera.position);sunDisc.material.opacity=clamp(sd*3,0,1)*(1-G.rain*.8);
+ sunDisc.visible=sunDisc.material.opacity>.02;
+ moonDisc.position.set(camera.position.x-190,215,camera.position.z-150);
+ moonDisc.lookAt(camera.position);
+ moonDisc.material.opacity=(t<5.5||t>19.5)?.9*(1-G.rain*.8):0;
+ moonDisc.visible=moonDisc.material.opacity>.02;
+ // tanah di-snap ke kelipatan tile tekstur: pola diam ter-jangkar dunia
+ const tile=2400/180;
+ ground.position.x=Math.round(px/tile)*tile;
+ ground.position.z=Math.round(pz/tile)*tile;
  // hujan
  G.rainT-=dt;
  if(G.rainT<=0){G.rainT=G.rain>0?140+Math.random()*240:200+Math.random()*300;
@@ -1263,6 +1297,7 @@ function updateCar(dt,ix,iz){
  p.atkCd=Math.max(0,p.atkCd-dt);
 }
 function updateZombies(dt){
+ if(!ZOMBIES_ENABLED){for(const z of zombies)if(z.active){z.active=false;z.m.g.visible=false;}return;}
  spawnT-=dt;
  const active=zombies.filter(z=>z.active&&!z.dead).length;
  if(spawnT<=0){spawnT=1.6;
@@ -1358,7 +1393,7 @@ function updateSurvival(dt){
 }
 function die(){
  G.dead=true;localStorage.removeItem("nt_save");
- $("deathStats").textContent="Bertahan "+G.day+" hari, membunuh "+G.kills+" zombie.";
+ $("deathStats").textContent="Bertahan "+G.day+" hari di kota mati.";
  $("death").classList.remove("hidden");$("hud").classList.add("hidden");
 }
 const OBJECTIVES=[
@@ -1452,6 +1487,19 @@ const MAP_COL={commercial:"#d8c9a0",forest:"#33522f",park:"#40663c",parking:"#5c
  houses:"#77815f",spawn:"#8a927f"};
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);
  c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+/* blok peta organik: poligon tak beraturan, tiap blok beda bentuk */
+function blobBlock(c,cx,cy,w,bx,bz){
+ const pts=[];
+ for(let i=0;i<8;i++){const a=i/8*Math.PI*2;
+  const rr2=w*(.34+hash(bx,bz,40+i)*.2);
+  pts.push([cx+Math.cos(a)*rr2*1.25,cy+Math.sin(a)*rr2]);}
+ c.beginPath();
+ for(let i=0;i<8;i++){const p=pts[i],q=pts[(i+1)%8];
+  const mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
+  if(i===0)c.moveTo(mx,my);else c.quadraticCurveTo(p[0],p[1],mx,my);}
+ const p0=pts[0],q0=pts[1];
+ c.quadraticCurveTo(p0[0],p0[1],(p0[0]+q0[0])/2,(p0[1]+q0[1])/2);
+ c.closePath();c.fill();}
 function drawMinimap(){
  const cv=$("minimap"),c=cv.getContext("2d"),S=cv.width,scale=S/250;
  c.fillStyle="#26301f";c.fillRect(0,0,S,S);
@@ -1462,7 +1510,7 @@ function drawMinimap(){
   const info=blockInfo(cbx+dx,cbz+dz);
   c.fillStyle=MAP_COL[info.type]||"#77815f";
   const w=(info.type==="commercial"?40:info.type==="forest"||info.type==="park"?52:34)*scale;
-  rr(c,X(info.cx)-w/2,Y(info.cz)-w/2,w,w,7);c.fill();
+  blobBlock(c,X(info.cx),Y(info.cz),w,cbx+dx,cbz+dz);
   if(info.type==="forest"||info.type==="park"){c.fillStyle="rgba(24,44,24,.55)";
    for(let i=0;i<5;i++){const a=hash(cbx+dx,cbz+dz,i)*6.28;
     c.beginPath();c.arc(X(info.cx)+Math.cos(a)*w*.3,Y(info.cz)+Math.sin(a)*w*.3,4.5,0,7);c.fill();}}
@@ -1507,7 +1555,7 @@ function drawBigMap(){
   const info=blockInfo(bx,bz);
   c.fillStyle=MAP_COL[info.type]||"#77815f";
   const w=(info.type==="commercial"?42:info.type==="forest"||info.type==="park"?54:36)*scale;
-  rr(c,X(info.cx)-w/2,Y(info.cz)-w/2,w,w,Math.min(9,w*.22));c.fill();
+  blobBlock(c,X(info.cx),Y(info.cz),w,bx,bz);
   if(info.type==="forest"||info.type==="park"){c.fillStyle="rgba(24,44,24,.5)";
    for(let i=0;i<6;i++){const a=hash(bx,bz,i)*6.28,r2=w*(.14+hash(bx,bz,i+9)*.3);
     c.beginPath();c.arc(X(info.cx)+Math.cos(a)*r2,Y(info.cz)+Math.sin(a)*r2,Math.max(2.4,w*.07),0,7);c.fill();}}
@@ -1516,12 +1564,16 @@ function drawBigMap(){
     pri:["polisi","klinik","supermarket","pom"].includes(info.com.t)?0:1,
     d:Math.hypot(info.cx-mapView.x,info.cz-mapView.z)});
  }
- /* jalan */
+ /* jalan: lebar bervariasi + dua jalan raya miring melintasi kota */
  c.strokeStyle="#e8e2d4";c.lineCap="round";
- for(let i=bx0;i<=bx1+1;i++){c.lineWidth=Math.max(2.4,ROAD*scale);c.globalAlpha=.94;
+ for(let i=bx0;i<=bx1+1;i++){c.lineWidth=Math.max(2.2,ROAD*scale*(i%4===0?1.35:.82));c.globalAlpha=.94;
   c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();}
- for(let i=bz0;i<=bz1+1;i++){c.lineWidth=Math.max(2.4,ROAD*scale);
+ for(let i=bz0;i<=bz1+1;i++){c.lineWidth=Math.max(2.2,ROAD*scale*(i%4===0?1.35:.82));
   c.beginPath();c.moveTo(0,Y(i*BLOCK));c.lineTo(W,Y(i*BLOCK));c.stroke();}
+ c.globalAlpha=.9;c.lineWidth=Math.max(3,ROAD*scale*1.15);c.strokeStyle="#efe6ce";
+ c.beginPath();c.moveTo(X(-760),Y(560));c.quadraticCurveTo(X(-80),Y(60),X(760),Y(-520));c.stroke();
+ c.beginPath();c.moveTo(X(-620),Y(-640));c.quadraticCurveTo(X(40),Y(-40),X(680),Y(600));c.stroke();
+ c.strokeStyle="#e8e2d4";
  c.globalAlpha=.45;c.strokeStyle="#a89468";c.lineWidth=1.4;c.setLineDash([9,9]);
  for(let i=bx0;i<=bx1+1;i++){c.beginPath();c.moveTo(X(i*BLOCK),0);c.lineTo(X(i*BLOCK),H);c.stroke();}
  for(let i=bz0;i<=bz1+1;i++){c.beginPath();c.moveTo(0,Y(i*BLOCK));c.lineTo(W,Y(i*BLOCK));c.stroke();}
@@ -1539,6 +1591,7 @@ function drawBigMap(){
  c.font="800 15px Arial";
  for(const L of labels){
   if(L.x<30||L.x>W-30||L.y<24||L.y>H-24)continue;
+  if(scale<.85&&L.pri>0)continue; // zoom jauh: hanya bangunan terpenting berlabel
   c.fillStyle="#8c2b20";c.beginPath();c.arc(L.x,L.y,7,0,7);c.fill();
   c.fillStyle="#f2ecdc";c.beginPath();c.arc(L.x,L.y,3,0,7);c.fill();
   const tw=c.measureText(L.n).width+14;
@@ -1583,13 +1636,17 @@ function drawBigMap(){
 /* ---------------- PANEL ---------------- */
 function togglePanel(id){
  if(openPanel===id){closePanels();return}
- closePanels();openPanel=id;paused=true;
+ const wasPaused=paused;
+ closePanels();openPanel=id;
+ // hanya JEDA yang menjeda; TAS/CRAFT/PETA overlay in-game, dunia tetap jalan
+ paused=(id==="panelPause")||(wasPaused&&id==="panelSettings");
  $(id).classList.remove("hidden");
  if(id==="panelBag")renderBag();
  if(id==="panelCraft")renderCraft();
- if(id==="panelMap"){mapView.x=G.p.x;mapView.z=G.p.z;drawBigMap();}
+ if(id==="panelMap"){mapView.x=G.p.x;mapView.z=G.p.z;
+  const cv=$("bigmap");cv.width=innerWidth;cv.height=innerHeight;drawBigMap();}
  if(id==="panelPause")$("pauseHint").textContent=
-  "Hari "+G.day+" · "+G.kills+" zombie tumbang · tersimpan otomatis.";
+  "Hari "+G.day+" · tersimpan otomatis.";
 }
 function closePanels(){
  document.querySelectorAll(".panel").forEach(p=>{if(p.id!=="death")p.classList.add("hidden")});
@@ -1722,6 +1779,8 @@ function startGame(fromSave){
  else{G.mode="play";G.p.x=30;G.p.z=30.5;G.p.yaw=Math.PI;
   localStorage.removeItem("nt_save");}
  G.mode="play";
+ if(!ZOMBIES_ENABLED){G.p.bleed=0;G.p.infect=0;
+  for(const z of zombies){z.active=false;z.m.g.visible=false;}}
  camYaw=(G.p&&typeof G.p.yaw==="number")?G.p.yaw:Math.PI;camPitch=0;eyeH=1.62;
  for(const ch of chunks.values())scene.remove(ch.group);chunks.clear();
  updateChunks(G.p.x,G.p.z);processBuildQueue(900);
@@ -1808,6 +1867,7 @@ function loop(now){
  }
  processBuildQueue(3.5);
  if(!paused&&!G.dead){
+  if(openPanel){input.ix=0;input.iz=0;} // panel terbuka: dunia jalan, pemain diam
   pollGamepad(dt);
   chunkT-=dt;
   if(chunkT<=0){chunkT=.45;updateChunks(G.p.x,G.p.z);}
@@ -1838,4 +1898,5 @@ window.__nt={get G(){return G},startGame,attack,interact,chunks,zombies,
  get camYaw(){return camYaw},get camPitch(){return camPitch},
  setCam(y,p){camYaw=y;if(p!==undefined)camPitch=p},input,blockInfo,drawBigMap,drawMinimap,
  renderBag,renderCraft,togglePanel,updatePlayer,updateCulling,scanInteract,updateSurvival,updateZombies,viewModel,VM_WEAPONS,
- teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)}};
+ teleport(x,z){G.p.x=x;G.p.z=z;updateChunks(x,z);processBuildQueue(900)},
+ sky,sunDisc,moonDisc,ground,ZOMBIES_ENABLED,get paused(){return paused},get openPanel(){return openPanel}};
